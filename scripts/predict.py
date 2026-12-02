@@ -150,7 +150,8 @@ def main(argv=None) -> int:
            json.loads((run_dir / "champion_eval.json").read_text())["tau_test"].items()}
     cfg = load_config(args.config)
     repo_root = Path.cwd()
-    ds = load_dataset(Path(cfg.dataset).resolve())
+    ds = load_dataset(Path(cfg.dataset).resolve(), seed=cfg.split.seed,
+                      fit_train_ratio=cfg.split.fit_train_ratio)
     if args.images:
         split = _image_split(Path(args.images).resolve(), ds.ontology)
     elif args.split == "test":
@@ -190,7 +191,7 @@ def main(argv=None) -> int:
 
     # apply τ_test — cut on the same channel that won adoption (rescored or raw scores)
     dets = [[d for d in per if d["score"] >= tau[d["category_id"]]] for per in floor]
-    names = ds.ontology.id_to_name
+    names = ds.ontology.id_to_display   # output uses the dataset's original names
     out = [{"image": e.file_name, "category_id": d["category_id"],
             "category": names[d["category_id"]], "score": round(float(d["score"]), 6),
             "box_xyxy": [round(float(v), 2) for v in d["box"]]}

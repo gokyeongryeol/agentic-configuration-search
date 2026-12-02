@@ -25,7 +25,7 @@ import argparse
 import json
 import random
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 
 # Universal-best — fixed constants, not a search axis
 # (tests/test_crop_classifier.py keeps these in sync with the fitting-side copy)
@@ -35,11 +35,8 @@ LORA_ALPHA = 32
 LORA_TARGET = ["q_proj", "k_proj", "v_proj", "out_proj"]   # "qkvo"
 LORA_DROPOUT = 0.05
 LR = 5e-4
-EPOCHS = 20
-PATIENCE = 7
+EPOCHS = 20                # training length without --max-steps — runs to the end and keeps the last weights
 BATCH_SIZE = 8
-VAL_FRACTION = 0.2
-MIN_RECORDS_FOR_VAL = 20
 
 
 def is_trainable_key(name: str) -> bool:
@@ -89,7 +86,12 @@ def main(argv=None) -> int:
     parser.add_argument("--out", required=True, help="output path for classifier.pt")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--max-steps", type=int, default=None,
+                        help="fix the training length in optimizer steps — trains exactly this "
+                             "many steps instead of EPOCHS")
     args = parser.parse_args(argv)
+    if args.max_steps is not None and args.max_steps < 1:
+        raise SystemExit(f"--max-steps {args.max_steps} — must be at least 1")
 
     import torch
     from PIL import Image
@@ -103,24 +105,9 @@ def main(argv=None) -> int:
     torch.manual_seed(args.seed)
     random.seed(args.seed)
 
-    # Stratified train/val split (per-label ratio) — with few samples, no val (no early stopping)
-    use_val = len(records) >= MIN_RECORDS_FOR_VAL and VAL_FRACTION > 0
-    if use_val:
-        by_label = defaultdict(list)
-        for r in records:
-            by_label[int(r["label"])].append(r)
-        rng = random.Random(args.seed)
-        train_records, val_records = [], []
-        for _, items in sorted(by_label.items()):
-            shuffled = list(items)
-            rng.shuffle(shuffled)
-            n_val = min(max(1, int(round(len(shuffled) * VAL_FRACTION))),
-                        max(0, len(shuffled) - 1))
-            val_records.extend(shuffled[:n_val])
-            train_records.extend(shuffled[n_val:])
-        use_val = bool(val_records)
-    if not use_val:
-        train_records, val_records = records, []
+    # No early stopping — every crop goes into training, and the last weights after
+    # the fixed length (EPOCHS or --max-steps) are saved. The loop decides adoption
+    # with the fit_dev λ grid (loop.adapt_round)
 
     model, processor = build_model(args.num_classes)
     model = model.to(args.device)
@@ -141,7 +128,7 @@ def main(argv=None) -> int:
     # Class imbalance is corrected by the sampler only (no loss weighting) so
     # minority classes learn when background dominates. Falls back to shuffle if
     # there is only one label
-    labels = [int(r["label"]) for r in train_records]
+    labels = [int(r["label"]) for r in records]
     counts = Counter(labels)
     sampler = None
     if len(counts) > 1:
@@ -150,51 +137,33 @@ def main(argv=None) -> int:
         gen.manual_seed(args.seed)
         sampler = WeightedRandomSampler(weights, num_samples=len(weights),
                                         replacement=True, generator=gen)
-    train_loader = DataLoader(CropDataset(train_records), batch_size=BATCH_SIZE,
+    train_loader = DataLoader(CropDataset(records), batch_size=BATCH_SIZE,
                               shuffle=sampler is None, sampler=sampler, num_workers=4)
-    val_loader = (DataLoader(CropDataset(val_records), batch_size=BATCH_SIZE,
-                             shuffle=False, num_workers=4) if val_records else None)
 
     optimizer = torch.optim.AdamW(
         [p for p in model.parameters() if p.requires_grad], lr=LR)
 
-    best_val_acc, best_state, stale = -1.0, None, 0
-    for epoch in range(EPOCHS):
-        model.train()
+    def train_step(pixel_values, y) -> None:
+        pixel_values, y = pixel_values.to(args.device), y.to(args.device)
+        optimizer.zero_grad(set_to_none=True)
+        out = model(pixel_values=pixel_values, labels=y)
+        out.loss.backward()
+        optimizer.step()
+
+    total = args.max_steps if args.max_steps is not None else EPOCHS * len(train_loader)
+    model.train()
+    done = 0
+    while done < total:                 # with a step budget the loader is cycled
         for pixel_values, y in train_loader:
-            pixel_values, y = pixel_values.to(args.device), y.to(args.device)
-            optimizer.zero_grad(set_to_none=True)
-            out = model(pixel_values=pixel_values, labels=y)
-            out.loss.backward()
-            optimizer.step()
-        if val_loader is None:
-            print(f"epoch {epoch + 1}/{EPOCHS} (no val)", flush=True)
-            continue
-        model.eval()
-        correct = total = 0
-        with torch.inference_mode():
-            for pixel_values, y in val_loader:
-                pixel_values, y = pixel_values.to(args.device), y.to(args.device)
-                preds = model(pixel_values=pixel_values).logits.argmax(dim=-1)
-                correct += int((preds == y).sum().item())
-                total += y.numel()
-        val_acc = correct / max(total, 1)
-        print(f"epoch {epoch + 1}/{EPOCHS}: val_acc={val_acc:.3f}", flush=True)
-        if val_acc > best_val_acc:
-            best_val_acc, stale = val_acc, 0
-            best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
-        else:
-            stale += 1
-            if stale >= PATIENCE:
-                print(f"early stop (best val_acc={best_val_acc:.3f})", flush=True)
+            train_step(pixel_values, y)
+            done += 1
+            if done >= total:
                 break
-    if best_state is not None:
-        model.load_state_dict(best_state)
+    print(f"step {done}/{total} done", flush=True)
 
     save_checkpoint(model, args.num_classes, args.out)
     print(f"saved: {args.out} (num_classes={args.num_classes}, "
-          f"train={len(train_records)}, val={len(val_records)}, "
-          f"best_val_acc={best_val_acc if best_val_acc >= 0 else 'n/a'})", flush=True)
+          f"train={len(records)}, steps={done})", flush=True)
     return 0
 
 

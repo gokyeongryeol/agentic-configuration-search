@@ -60,6 +60,30 @@ training (`null` turns it off — a cap of 0 is refused by config, since it read
   score distribution). Under the cap it is the same uniform fit as before, and
   fit_dev rows (α grid, non-degradation check) are not thinned.
 
+### Class-name normalization
+
+YOLOE's CLIP text tower was trained on natural lowercase text, and separators
+such as `-` or `_` become tokens of their own, so `Cracks-Scratches` and
+`cracks scratches` get different embeddings. The ontology **always** normalizes
+class names when it is built: it lowercases them and turns every run of
+non-letter, non-digit characters into a single space (`core.coco.prompt_name`).
+There is no option to turn this off.
+
+- Every name inside the pipeline is the normalized one: text queries, tail
+  training captions, material class keys, the crop classifier, the rescorer and
+  the planner prompt. Manual aliases (`mine.text_aliases`) are normalized too,
+  keys and phrases.
+- The original name survives only as `ClassDef.raw_name` /
+  `Ontology.id_to_display`, and only human-facing output uses it:
+  `scripts/predict.py`'s predictions.
+- Ids and slugs stay the same, so GT joins and artifact paths do not change.
+- If normalization maps two different names to the same one, loading fails: the
+  response `text` could no longer tell them apart. Classes that already shared a
+  name keep the old behavior and are told apart by id.
+- A guard in `tests/test_class_names.py` runs the loop on class names with
+  capitals and special characters and checks that no unnormalized name reaches
+  the detector's prompts.
+
 Every round, apart from the axes:
 
 | step | split |
@@ -81,7 +105,7 @@ line) that equals the baseline behavior exactly.
 | `text_negatives` — Negative text | `false`: no suppression phrases<br>`fp_crop`: phrases from false-positive crops of the mining pass — the mining pass infers train with the candidate's exemplars only (a GT k-center selection if it has none), without tiling or negatives<br>`gt_crop`: phrases from other classes' GT crops (suppress confusion — not valid on single-class datasets)<br>`background`: phrases from the same mining pass's false positives that overlap no GT of any class (suppress background)<br>count `text_negative_k` ∈ {1, 2, 4} (default 1) |
 | `visual_negatives` — Negative visual | `false`: no suppression crops<br>`fp_crop` · `gt_crop` · `background`: crops from the same sources as `text_negatives` — mining-pass false positives, other classes' GT (not valid on single-class datasets; needs no mining pass), or false positives overlapping no GT — as negative image prompts (needs `exemplar`), emulated as IoU suppression. The suppression IoU threshold is chosen on fit_dev by screen, one config shared across classes, among a config without negatives and `search.neg_eta_grid` (0.25, 0.35, 0.5, 0.65, 0.75 — lower suppresses more)<br>count `visual_negative_k` ∈ {1, 2, 4} (default 1) |
 | `rescorer` — Score calibration | `false`: detection scores as-is<br>`true`: a discriminator recalibrates scores. The per-class mixing weight α_c is chosen on fit_dev from `rescorer.alphas` (0, 0.1, 0.25, 0.5, 1, 2, 3, 4), and is non-zero only when the gain exceeds `rescorer.margin` (α_c = 0 is the original score) |
-| `crop_classifier` — Re-classification | `false`: detected classes as-is<br>`true`: a SigLIP2+LoRA classifier gives class probabilities per detection box, blended with λ ∈ `crop_classifier.lambdas` (0, 0.25, 0.5, 0.75, 1): class = foreground argmax c*, score = s^(1−λ)·p(c*)^λ. λ = 0 is relabel-only (scores unchanged); a box whose argmax is background is not dropped — its score goes down and the per-class thresholds decide. Trained once per run (`<run>/classifier_cache/`, `crop_classifier.reuse`); each proposal re-scores only the λ grid on the current champion |
+| `crop_classifier` — Re-classification | `false`: detected classes as-is<br>`true`: a SigLIP2+LoRA classifier gives class probabilities per detection box, blended with λ ∈ `crop_classifier.lambdas` (0, 0.25, 0.5, 0.75, 1): class = foreground argmax c*, score = s^(1−λ)·p(c*)^λ. λ = 0 is relabel-only (scores unchanged); a box whose argmax is background is not dropped — its score goes down and the per-class thresholds decide. Trained once per run (`<run>/classifier_cache/`, `crop_classifier.reuse`); each proposal re-scores only the λ grid on the current champion. Training uses every crop for a fixed length (the worker constant `EPOCHS` epochs, or `crop_classifier.max_steps` steps when set) with no validation split or early stopping, and keeps the last weights |
 | `lora` — Tail fine-tune | `false`: base weights<br>`true`: fine-tunes the YOLOE tail on fit_train and interpolates with the base over `lora.lambdas` (0, 0.25, 0.5, 0.75, 1) — λ = 0 is the base. Not searched when fit_train has fewer than `lora.min_images` (20) images. The key keeps the name `lora` for history compatibility. On disk a candidate keeps only one small descriptor JSON per λ > 0 arm; the tuned tail subset (`tuned_tail.pt`) lives in the run's training cache `lora_cache/<digest>/` — arms are interpolated in memory, λ = 0 is the base itself, and the trainer's full-model checkpoints are deleted after training. Training runs once per run: its inputs (fit_train and ontology content, base weights path, `run_seed`, `lora.epochs`·`batch_size`·`lr`) do not depend on the champion, so later lora candidates (same round, carried, later rounds, after resume) rebuild the arms from the cached subset and re-score them, recording `delta_reused` ({tail: {round, id}}). An entry counts only once its `key.json` is written after training; one without it is retrained. The crop classifier is not reused — its training crops are mined from the current setting's FPs |
 | `tiling` — Tiling | `false`: full image only<br>g ∈ {2, 3, 4, 5, 6}: a config that also infers the image as g×g tiles and merges (by default with SAHI GreedyNMM: only detections scoring ≥ `search.tiling_merge_min_score` (0.3) are merged, and those below it are kept minus the ones overlapping a merged result — `search.tiling_merge` also offers `nmm` and `nms`). Zoom (g−1)(1−overlap)+1 (at overlap 0.5, g=2 is 1.5×, g=3 is 2×), 1+g² forwards per image per pass. The planner picks the first grid from the missed_small sizes and the TP sizes the champion already detects (s*). If grid g went unused under the current champion, grids ≥ g are rejected as `tiling_blocked` until the champion changes (raising is only recommended, not enforced). Exception: if g lost to no tiling on fit_dev only within noise (one-sided paired-bootstrap upper bound `tiling_f.gap_ub` ≥ 0) and fell short on zoom (for the median m of the class with the most missed_small, m·zoom(g) < s* ≤ m·zoom(g+1), s* = the `search.tiling_tp_quantile` quantile of that class's champion TP sizes — m and s* are both train sizes counted at the champion's fit_dev screen thresholds, so holdout plays no part; with fewer than `search.tiling_tp_min` TPs there is no verdict), g+1 is opened — once, until a g+1 reaches screen (several g+1 candidates in the same proposal all pass). Grids ≥ `screen.prescreen_min_grid` (2) are first screened on a fit_dev subset |
 
@@ -129,7 +153,7 @@ holdout (thresholds included) feeds materials (`test_materialize_purity` and
 | `tiling` | none — an inference setting | tiled and untiled configs are chosen from the same grid, shared by all classes (a text-only candidate runs the text pass per tiling variant). If untiled wins, `axis_unused`. Grids ≥ `screen.prescreen_min_grid` are first screened on a `fit_dev` subset | 〃 |
 | `rescorer` | `fit_train`: discriminator training (area statistics over all of train, row cap `rescorer.max_train_rows`) | per-class α grid — identity unless the gain exceeds `rescorer.margin` | 〃 |
 | `lora` | `fit_train`: YOLOE tail fine-tune (no validation split during training) | λ grid — the arm's ΔF must exceed `lora.margin` | 〃 |
-| `crop_classifier` | `fit_train`: GT crops (positive) and false positives from a fit_train pass (background), mined at the `fit_dev` thresholds | the λ grid is scored on `fit_dev`; the best ΔF must exceed `crop_classifier.margin` | 〃 |
+| `crop_classifier` | `fit_train`: GT crops (positive) and false positives from a fit_train pass (background), mined at the `fit_dev` thresholds (fixed-length training, no early stopping) | the λ grid is scored on `fit_dev`; the best ΔF must exceed `crop_classifier.margin` | 〃 |
 
 ## Round loop
 

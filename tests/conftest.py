@@ -29,10 +29,11 @@ CATS = [
 ]
 
 
-def make_split(root: Path, images: list[dict]) -> None:
+def make_split(root: Path, images: list[dict], categories: list[dict] | None = None) -> None:
     """images: [{"name", "w", "h", "anns": [(category_id, x, y, w, h), ...]}]"""
     root.mkdir(parents=True, exist_ok=True)
-    coco = {"info": {}, "licenses": [], "categories": CATS, "images": [], "annotations": []}
+    coco = {"info": {}, "licenses": [], "categories": categories or CATS, "images": [],
+            "annotations": []}
     ann_id = 1
     for i, spec in enumerate(images, start=1):
         Image.new("RGB", (spec["w"], spec["h"]), (120, 120, 120)).save(root / spec["name"])

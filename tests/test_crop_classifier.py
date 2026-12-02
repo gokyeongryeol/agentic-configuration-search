@@ -95,6 +95,7 @@ def test_run_adapt_worker_command(tmp_path, monkeypatch):
                               log_path=Path("w.log"), popen=fake_popen)
     cmd = captured["cmd"]
     assert cmd[1:3] == ["-m", "agentic_configuration_search.workers.adapt"]
+    assert "--max-steps" not in cmd                          # default: worker constant EPOCHS
     assert cmd[cmd.index("--num-classes") + 1] == "3"
     assert os.path.isabs(cmd[cmd.index("--manifest") + 1])   # independent of worker cwd
     # the vLLM venv does not have this package installed — PYTHONPATH must be the
@@ -105,6 +106,44 @@ def test_run_adapt_worker_command(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------- arm decision (unit)
+
+def test_run_adapt_worker_passes_step_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr(external, "VLLM_VENV", Path("external/vllm-venv"))
+    (tmp_path / "external/vllm-venv/bin").mkdir(parents=True)
+    (tmp_path / "external/vllm-venv/bin/python").touch()
+    monkeypatch.chdir(tmp_path)
+    captured = {}
+
+    class FakeProc:
+        def wait(self):
+            Path(captured["cmd"][captured["cmd"].index("--out") + 1]).touch()
+            return 0
+
+    def fake_popen(cmd, **kw):
+        captured["cmd"] = cmd
+        return FakeProc()
+
+    external.run_adapt_worker(tmp_path, manifest=Path("m.jsonl"), num_classes=3,
+                              out_path=Path("cls.pt"), device="cuda:1",
+                              log_path=Path("w.log"), max_steps=600, popen=fake_popen)
+    cmd = captured["cmd"]
+    assert cmd[cmd.index("--max-steps") + 1] == "600"
+
+
+def test_classifier_step_budget_config_and_key():
+    """crop_classifier.max_steps — at least 1; when set it is in the reuse key, at the default it is not."""
+    from agentic_configuration_search.config import ConfigError
+
+    with pytest.raises(ConfigError, match="max_steps"):
+        config_from_dict({"dataset": "x", "crop_classifier": {"max_steps": 0}})
+
+    class _S:
+        images = []
+
+    worker = cc.train_key(fit_train=_S(), ontology=ONTO)["worker"]
+    assert worker["schedule"] == "fixed" and "max_steps" not in worker
+    assert cc.train_key(fit_train=_S(), ontology=ONTO, max_steps=600)["worker"]["max_steps"] == 600
+
 
 def test_arm_tripwire_skips_training(dataset_root, tmp_path, monkeypatch):
     """Too few crops → skip without training; train_fn is never called."""
