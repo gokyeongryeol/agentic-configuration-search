@@ -324,7 +324,7 @@ def _small_block(diagnosis: dict, overlap: float, *, tp_quantile: float = 0.1,
     Holdout shows only aggregates, so only train is used.
 
     Also carries s*, the size of small objects the champion already detects
-    (the `tp_quantile` of TP sizes of the class with the most small misses, classes turned off skipped —
+    (the `tp_quantile` of TP sizes of the class with the most missed_small —
     planner.gates.tp_floor). It only advises that the smallest grid whose
     magnified median reaches s* is the first candidate. With fewer TPs than
     `tp_min` in that class the line is left out (the same criterion as the fold
@@ -358,8 +358,7 @@ def _small_block(diagnosis: dict, overlap: float, *, tp_quantile: float = 0.1,
     if floor and floor["available"]:
         tp_line = (f"\nSmallest objects the champion already detects: champion TP "
                    f"p{round(tp_quantile * 100)} ≈ {floor['tp_px']:.0f} px for "
-                   f"{floor['class']} (the class with the most small misses among those "
-                   f"not turned off: "
+                   f"{floor['class']} (the class with the most missed_small: "
                    f"{floor['n_missed']}, their median {floor['missed_px']:.0f} px; "
                    f"{floor['n_tp']} TPs). Advisory: the smallest grid whose "
                    "magnified median reaches that size is a sensible first grid.")
@@ -1009,7 +1008,7 @@ its own training data and look better than they are; trust held_out there.
 TILING_RULE = """- "tiling" is a grid g: every image is also cut into g x g tiles and each tile
   is detected at magnification (g-1)(1-overlap)+1 ({mag2}x at g=2, {mag3}x at g=3
   with overlap {overlap}). Cost: 1 + g^2 detector passes per image. Pick the
-  first grid from the small-miss sizes in the diagnosis: the grid whose
+  first grid from the small-object miss sizes in the diagnosis: the grid whose
   magnification brings the typical missed object to a detectable size, no
   larger. Raise g only when the previous grid was used and helped while
   small-object misses remain; a grid the screen did not use folds that grid and
@@ -1034,8 +1033,8 @@ ERROR_KINDS = (
     "ground-truth object not detected at all; missed_small = a small object not "
     "detected; below_threshold = detected, but scored below the class threshold; "
     "class_off = an object of a class the threshold rule turned off (leaving the class "
-    "out scored best on micro F); the fix is better detection of that class, not a "
-    "lower threshold.")
+    "out scored best on micro F); the fix is better scores or detection for that "
+    "class, not a lower threshold.")
 
 # explanations carried only when a history row has that field — next to the data, only what is needed
 GLOSSARY = (
@@ -1084,10 +1083,11 @@ def _glossary(rows: list[dict]) -> str:
     return ("Fields in these rows:\n" + "\n".join(lines) + "\n") if lines else ""
 
 
-# Inserted only when train has small misses (missed_small, small class_off) and a
-# grid larger than the champion's can be proposed — evidence for the first tiling grid.
+# Inserted only when train has small-object misses (missed_small, small class_off)
+# and a grid larger than the champion's can be proposed — evidence for the first tiling grid.
 SMALL_BLOCK = """
-Small-miss sizes (train missed_small + small class_off, {n} objects) — box side at the detector input
+Small-object miss sizes (train, {n} objects: missed_small plus small objects of classes
+turned off) — box side at the detector input
 (sqrt of box/image area x {side} px, long side resized to {side}): p25 {p25} px,
 median {p50} px, p75 {p75} px. After tiling magnification (overlap {overlap}):
 {grids}
@@ -1194,7 +1194,7 @@ class LLMPlanner:
         self.margin = margin                   # gate.margin — what the lower bound must clear
         self.tiling_overlap = tiling_overlap   # search.tiling_overlap — magnification
         # search.tiling_tp_quantile and tiling_tp_min — the s* line of the
-        # small-miss block
+        # small-object miss block
         self.tiling_tp_quantile = tiling_tp_quantile
         self.tiling_tp_min = tiling_tp_min
         self.artifact_dir = Path(artifact_dir)

@@ -342,7 +342,7 @@ def test_micro_refinement_ignores_threshold_classes_outside_the_micro_set():
     rec = {"detections": [{"box": [0, 0, 10, 10], "score": 0.9, "category_id": 1}],
            "gts": [{"box": [0, 0, 10, 10], "category_id": 1}]}
     out = metrics.refine_micro_thresholds([rec], {1: 0.5, 9: 0.3}, [1], iou_thr=0.5)
-    assert out[9] == 0.3 and out[1] <= 0.9
+    assert out[9] == 0.3 and out[1] == 0.5          # already the best — not moved
 
 
 def test_misses_of_a_class_turned_off_are_class_off():

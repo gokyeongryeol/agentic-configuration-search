@@ -15,7 +15,7 @@ whose settings fall back to no tiling. So that one case is blocked in code:
   (tiling being worse cannot be ruled out); (b) magnification shortfall: for
   the TP-size quantile s* counted at the champion's fit_dev screen thresholds,
   m·mag(g) < s* ≤ m·mag(g+1) (`tiling_shortfall.shortfall`, m = the median px
-  of the class with the most missed_small, classes turned off skipped). Once g+1 reaches screen (used or
+  of the class with the most missed_small). Once g+1 reaches screen (used or
   not) the exception is spent and the fold at g holds. A g+1 that the
   lost-value prescreen rejected after its (subset) screen reached it too — that
   screen's tiling_used stays on the row. Spending is counted from
@@ -23,8 +23,8 @@ whose settings fall back to no tiling. So that one case is blocked in code:
   the same proposal all pass. g+2 and up stay closed, and no candidate is
   created or injected.
 
-The first grid is not blocked — the planner picks it from the small-miss
-sizes (missed_small and small class_off). Raising past a grid that was used and helped is only recommended by the
+The first grid is not blocked — the planner picks it from the small-object
+miss sizes (missed_small and small class_off). Raising past a grid that was used and helped is only recommended by the
 prompt, not enforced.
 
 **Only evidence under the current champion counts** (start over when it
@@ -65,7 +65,7 @@ def under_champion(history: list[dict]) -> list[dict]:
 
 def _q(sizes: list[float], p: float) -> float:
     """Lower p quantile of a sorted list — the same convention as the prompt's
-    small-miss block."""
+    small-object miss block."""
     return sizes[min(len(sizes) - 1, int(p * len(sizes)))]
 
 
@@ -74,19 +74,14 @@ def tp_floor(diag_train: dict | None, *, quantile: float, tp_min: int) -> dict |
 
     From the train diagnosis's `tiling_sizes` (diagnose.errors.size_profile —
     train TP and missed_small sizes counted at the champion's fit_dev screen
-    thresholds), take the class with the most missed_small (ties by name) among
-    the classes not turned off by the τ_c rule (`off` — they have no TP, so they
-    could only hide the verdict; their small misses still reach the planner's
-    size distribution), and
+    thresholds), take the class with the most missed_small (ties by name), and
     give the lower `quantile` of its TP sizes (s*) and its missed_small median
     (m) in input px. With fewer TPs than `tp_min`, available=False — s* cannot
     be trusted. None without missed_small or material. The fn list classified at
     tau_test (holdout-estimated thresholds) is not read — this value feeds the
     fold gate's exception (a screen decision)."""
     sizes = (diag_train or {}).get("tiling_sizes") or {}
-    off = set(sizes.get("off") or ())
-    small = {k: v for k, v in (sizes.get("missed_small") or {}).items()
-             if v and k not in off}
+    small = {k: v for k, v in (sizes.get("missed_small") or {}).items() if v}
     if not small:
         return None
     name = min(small, key=lambda k: (-len(small[k]), k))
@@ -167,7 +162,7 @@ class TilingGate:
                 f"exception — grid {g} lost to the untiled config only within "
                 f"bootstrap noise (tiled-untiled fit_dev F upper bound "
                 f"{e['gap_ub']:+.3f} >= 0) and fell short on magnification for "
-                f"{e['class']}: small-miss median {e['missed_px']:.0f} px "
+                f"{e['class']}: missed-small median {e['missed_px']:.0f} px "
                 f"x{e['mag_g']:.2g} = {e['missed_px'] * e['mag_g']:.0f} px < "
                 f"{e['tp_px']:.0f} px (smallest objects the champion already "
                 f"detects) <= x{e['mag_next']:.2g} = "

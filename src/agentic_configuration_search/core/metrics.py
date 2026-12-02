@@ -551,7 +551,8 @@ def classify_errors(per_image: list[dict], per_class_threshold: dict[int, float]
     Every GT of a class with τ_c > 1 (a class refine_micro_thresholds turned off,
     OFF_THRESHOLD) is class_off — the class is left out of the results, so even a
     detection below the threshold does not make it below_threshold. Whether the
-    object is small stays in `small` (small_miss — the tiling evidence counts it).
+    object is small stays in `small` (small_miss — the planner's small-object miss
+    size distribution counts it).
 
     FP classification uses an IoM axis besides IoU — small duplicate/partial
     detections on a large GT have IoU<0.1 and would be miscounted as background,
@@ -657,8 +658,8 @@ def classify_errors(per_image: list[dict], per_class_threshold: dict[int, float]
 
 def small_miss(row: dict) -> bool:
     """Is this a miss of a small object — missed_small, or a class_off GT that is
-    small. The tiling evidence (size distribution, near-miss exception) counts both:
-    a class may have been turned off because of size."""
+    small. The planner's small-object miss size distribution (evidence for the first
+    tiling grid) counts both: a class may have been turned off because of size."""
     return row.get("kind") == "missed_small" or (row.get("kind") == "class_off"
                                                  and bool(row.get("small")))
 

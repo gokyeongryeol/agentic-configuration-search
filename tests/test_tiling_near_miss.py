@@ -532,39 +532,28 @@ def test_shortfall_does_not_depend_on_holdout_thresholds(big_root, tmp_path,  # 
     assert va == vb
 
 
-def test_size_profile_counts_small_misses_of_a_class_turned_off():
-    """Small misses of a class turned off at the screen thresholds count as missed_small
-    size material — when size is why the class was turned off, the tiling evidence stays."""
+def test_a_class_turned_off_does_not_take_the_near_miss_class():
+    """A class turned off (no TP) is left out of size_profile's missed_small — with it,
+    tp_floor would pick that class (the most misses), give no s* and shut the
+    exception for the classes that are on as well."""
     from tests.test_diagnose import IOU, ONTO
     from agentic_configuration_search.core.metrics import OFF_THRESHOLD
     from agentic_configuration_search.diagnose.errors import size_profile
-
-    cid = ONTO.classes[0].id
-    rec = {"file": "a.png", "width": 100, "height": 100,
-           "detections": [{"box": [0, 0, 2, 2], "score": 0.3, "category_id": cid}],
-           "gts": [{"box": [0, 0, 2, 2], "category_id": cid}]}
-    prof = size_profile([rec], {cid: OFF_THRESHOLD}, ONTO, iou_thr=IOU)
-    assert prof["missed_small"] == {ONTO.classes[0].name: [0.02]}
-
-
-def test_tp_floor_skips_a_class_turned_off():
-    """A class turned off has no TP at the screen thresholds — if it has the most
-    small misses it must not hide the s* verdict of the next class."""
     from agentic_configuration_search.planner.gates import tp_floor
-    sizes = {"thresholds": "fit_dev", "off": ["junk"],
-             "tp": {"cat": [0.05] * 30},
-             "missed_small": {"junk": [0.01] * 50, "cat": [0.02] * 5}}
-    out = tp_floor({"tiling_sizes": sizes}, quantile=0.1, tp_min=20)
-    assert out["class"] == "cat" and out["available"] is True
-    # only the off class has small misses — no verdict
-    only = {**sizes, "missed_small": {"junk": [0.01] * 50}}
-    assert tp_floor({"tiling_sizes": only}, quantile=0.1, tp_min=20) is None
 
-
-def test_size_profile_lists_classes_turned_off():
-    from tests.test_diagnose import IOU, ONTO
-    from agentic_configuration_search.core.metrics import OFF_THRESHOLD
-    from agentic_configuration_search.diagnose.errors import size_profile
-    a, b = ONTO.classes[0], ONTO.classes[1]
-    prof = size_profile([], {a.id: OFF_THRESHOLD, b.id: 0.5}, ONTO, iou_thr=IOU)
-    assert prof["off"] == [a.name]
+    off, on = ONTO.classes[0], ONTO.classes[1]
+    recs = []
+    for i in range(30):                                  # class on: 30 TP, 2 small misses
+        gts = [{"box": [0, 0, 20, 20], "category_id": on.id}]
+        dets = [{"box": [0, 0, 20, 20], "score": 0.9, "category_id": on.id}]
+        if i < 2:
+            gts.append({"box": [50, 50, 52, 52], "category_id": on.id})
+        if i < 5:                                         # class off: 5 small GT
+            gts.append({"box": [80, 80, 82, 82], "category_id": off.id})
+            dets.append({"box": [80, 80, 82, 82], "score": 0.3, "category_id": off.id})
+        recs.append({"file": f"{i}.png", "width": 100, "height": 100,
+                     "detections": dets, "gts": gts})
+    prof = size_profile(recs, {on.id: 0.5, off.id: OFF_THRESHOLD}, ONTO, iou_thr=IOU)
+    assert set(prof["missed_small"]) == {on.name}
+    floor = tp_floor({"tiling_sizes": prof}, quantile=0.1, tp_min=20)
+    assert floor["class"] == on.name and floor["available"] is True

@@ -79,9 +79,7 @@ def size_profile(floor_records: list[dict], thresholds: dict[int, float], ontolo
     Using the diagnosis classified at tau_test (estimated on holdout) would make
     s* → tiling_shortfall → the fold gate's exception (a screen decision) lean on
     holdout. Detections of classes without a threshold (not adopted by screen)
-    are dropped. The returned "thresholds" marks the source. Small misses of a
-    class the τ_c rule turned off (class_off) count in missed_small; such a class
-    has no TP at these thresholds, so it is listed in "off" for tp_floor."""
+    are dropped. The returned "thresholds" marks the source."""
     thr = {int(k): float(v) for k, v in thresholds.items()}
     kept = [{**rec, "detections": [d for d in rec["detections"]
                                    if d["category_id"] in thr
@@ -100,6 +98,8 @@ def size_profile(floor_records: list[dict], thresholds: dict[int, float], ontolo
                 out.setdefault(name, []).append(float(r["size_ratio"]))
         return {k: sorted(v) for k, v in sorted(out.items())}
     return {"thresholds": "fit_dev",
-            "off": sorted(names[c] for c, t in thr.items() if t > 1.0 and c in names),
             "tp": _by_class(raw["tp"]),
-            "missed_small": _by_class(r for r in raw["fn"] if metrics.small_miss(r))}
+            # class_off is left out — a class turned off has no TP, so it cannot give
+            # s*; with the most misses, tp_floor would pick it and shut the near-miss
+            # exception for every class
+            "missed_small": _by_class(r for r in raw["fn"] if r["kind"] == "missed_small")}
