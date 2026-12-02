@@ -221,3 +221,21 @@ def test_setting_thresholds_refines_by_micro_f_unless_turned_off():
                              recs, [1, 2], [1, 2])
     assert on[2] == metrics.OFF_THRESHOLD and off[2] <= 0.2        # not turned off: FPs stay
     assert on[1] == off[1]
+
+
+def test_rescored_scoring_uses_the_same_threshold_rule(dataset_root, monkeypatch):
+    """The rescorer's re-scoring (loop.rescore.rescored_split_score) re-estimates τ by
+    setting_thresholds too — the junk class is turned off there as well."""
+    from tests.test_screen import _junk_class2
+    from agentic_configuration_search.core import metrics
+    from agentic_configuration_search.loop import rescore
+    ds = load_dataset(dataset_root, seed=0, fit_train_ratio=0.8)
+    split = ds.fit_dev
+    preds = {f"{e.file_name}#{j}": {"image": e.file_name, **d}
+             for e, dets in zip(split.images, _junk_class2(split))
+             for j, d in enumerate(dets)}
+    monkeypatch.setattr(rescore, "apply_to_preds", lambda cfg, ds, setting, r, p: p)
+    setting = {"configs": [], "per_class": {1: {}, 2: {}}}
+    out = rescore.rescored_split_score(CFG, ds, setting, None, preds, split)
+    assert out["thresholds"][2] == metrics.OFF_THRESHOLD
+    assert out["per_class"][2]["threshold"] == metrics.OFF_THRESHOLD

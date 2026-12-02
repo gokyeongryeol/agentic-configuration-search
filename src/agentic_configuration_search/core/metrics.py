@@ -271,10 +271,11 @@ def refine_micro_thresholds(per_image: list[dict], thresholds: dict[int, float],
     """Coordinate ascent that raises **micro F(beta)** directly, starting from the
     per-class F(beta)-max thresholds.
 
-    Looking only at per-class F, a class the detector barely hits (say 2 TP and
-    398 FP, F≈0.01) still picks a low τ with F > 0 and keeps its FPs — a large
-    loss in micro F. The moment its TPs drop to 0 (F = 0) its τ jumps to a high
-    default and the FPs vanish at once, so a few TPs swing micro F. Here the other
+    Looking only at per-class F, a class the detector barely hits (a handful of
+    TPs among hundreds of FPs) still picks a low τ with F > 0 and keeps its FPs —
+    a large loss in micro F. Once its TPs drop to 0, F is 0 everywhere and τ lands
+    wherever the tie rule puts it on the flat curve, so its FPs may stay or go: a
+    few TPs swing micro F. Here the other
     classes' τ is held fixed and one class at a time moves to the τ with the
     highest micro F (turning it off = OFF_THRESHOLD is a candidate), until
     nothing moves.
