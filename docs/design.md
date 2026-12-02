@@ -357,7 +357,8 @@ planner's input for the same round.
   through the same filters as planner and human candidates, whichever planner
   is used.
 - **tune first (`search.tune_first`, on by default).** If no candidate in the
-  run has asked for tune and reached tune wiring yet (measured, the tune
+  run has asked for tune and reached tune wiring yet (the row's `tune` arm
+  decision, or the outcome: the tune
   tripwire, no wiring in the run, an error — a request dropped before that by a
   filter, an unmeasurable combination such as tune with a newly enabled
   crop_classifier, the candidate cap or another axis's empty material does not
@@ -670,7 +671,7 @@ PROBE) from the **whole run's** history (`search.axis_retire_after`, default 2;
 ```
 runs/<dataset>/run/
   history.jsonl        # round ledger (per-candidate wall_min, reask, fit_dev_cmp, lost_values, plan,
-                       # delta_reused, classifier_reused, classifier_lambda(_grid);
+                       # delta_reused, classifier_reused, classifier_lambda(_grid), tune;
                        # per-round pass_cache counts)
   run_summary.json     # stop reason (rounds, saturation, empty_rounds), final champion,
                        # holdout_split, fit_train (training images, images before the subset,
@@ -698,7 +699,9 @@ runs/<dataset>/run/
   `same_as` (same_setting rows), `arm_gate` (arm verdict numbers), `invalid`
   (the violated rule of an invalid candidate),
   `lost_values`, `plan`, `delta_reused` / `classifier_reused` (origin of a
-  reused tune or classifier training) and `classifier_lambda` (the arm's best λ,
+  reused tune or classifier training), `tune` (the tune arm's decision, on its
+  screened or skipped row — `search.tune_first` reads it to tell a request that
+  reached tune wiring) and `classifier_lambda` (the arm's best λ,
   or the λ an ordinary candidate re-chose, with `classifier_lambda_grid`),
   `source` (carryover, human or rule — the tune_first candidate), `remedy` (deterministic candidates),
   `prescreen` (the subset verdict) and `tiling_f` (tiling candidates' fit_dev
