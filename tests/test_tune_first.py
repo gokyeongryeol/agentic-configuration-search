@@ -9,6 +9,7 @@ from agentic_configuration_search.infer import gateway
 from agentic_configuration_search.planner.axes import DatasetFacts, validate_axes
 from agentic_configuration_search.planner.deterministic import tune_first
 from tests.test_loop import _fake_infer, _fakes, _gt_lookup, big_root  # noqa: F401
+from tests.test_tune import root  # noqa: F401 — fixture reuse
 
 FACTS = DatasetFacts(n_classes=2, n_fit_train=100, tune_min_images=20)
 
@@ -139,3 +140,36 @@ def test_loop_decides_on_the_filtered_candidates(big_root, tmp_path, monkeypatch
     assert any(c.get("skipped") in ("combo_tried", "champion_combo")
                and c["id"].endswith("_a") for c in hist[2]["candidates"])
     assert seen == [["a"], []]                       # round 2's repeat was filtered out first
+
+
+def test_a_measured_tune_arm_in_real_history_counts(root, tmp_path, monkeypatch):  # noqa: F811
+    """The arm's decision reaches history.jsonl on a screened row, so a tune arm that
+    was actually measured counts as asked (not only hand-built rows)."""
+    from pathlib import Path
+    from agentic_configuration_search.config import config_from_dict
+    from agentic_configuration_search.loop import tune_round
+    from agentic_configuration_search.loop.runner import run_rounds
+    from agentic_configuration_search.planner.deterministic import _reached_tune
+    from tests.test_tune import FakeDetector, _fake_infer as tune_infer, _fakes as tune_fakes
+    server = FakeDetector()
+    monkeypatch.setattr(gateway, "infer_config", tune_infer(root, server))
+
+    def fake_train(cfg, *, out_dir, **kw):
+        p = Path(out_dir) / "tuned.pt"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"stub")
+        return p
+    monkeypatch.setattr(tune_round, "train_tune", fake_train)
+    cfg = config_from_dict({"planner": {"kind": "deterministic"}, "dataset": str(root),
+                            "tune": {"lambdas": [0.0, 0.5, 1.0], "margin": 0.01,
+                                     "min_images": 4}})
+    run_rounds(root, out_dir=tmp_path / "run", planner="deterministic", rounds=1, cfg=cfg,
+               detector_hooks={"weights_ctl": server.ctl, "adapt_ctl": lambda r: None,
+                               "repo_root": tmp_path, "base_weights": tmp_path / "y.pt"},
+               **tune_fakes())
+    hist = [json.loads(line) for line in
+            (tmp_path / "run" / "history.jsonl").read_text().splitlines()]
+    rows = [c for c in hist[1]["candidates"] if (c.get("axes") or {}).get("tune")]
+    screened = [c for c in rows if not c.get("skipped")]
+    assert screened, rows                            # the tune arm was screened
+    assert all(_reached_tune(c) for c in screened)

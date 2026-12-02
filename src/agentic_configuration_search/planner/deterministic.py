@@ -170,7 +170,8 @@ def carryover(history: list[dict], disabled_axes=(), disabled_values=None, *,
 
 # outcomes of a row that reached tune wiring without an arm record — the tune
 # tripwire, a run without the wiring, an error. With the arm record (row["tune"],
-# loop.runner) they are what counts as "asked" for tune_first. A request dropped
+# the arm's decision that loop.runner keeps on screened and skipped rows alike)
+# they are what counts as "asked" for tune_first. A request dropped
 # before wiring (filters, an unmeasurable combination, the candidate cap, another
 # axis's empty material) says nothing about tune and does not count
 _TUNE_REACHED = {"tune_gate", "tune_deps", "error"}
