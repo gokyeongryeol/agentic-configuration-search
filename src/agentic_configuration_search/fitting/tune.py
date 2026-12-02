@@ -136,21 +136,23 @@ def key_digest(key: dict) -> str:
 def schedule(lo, n_images: int) -> dict:
     """The trainer's schedule from cfg.tune — {"epochs", "steps", "warmup_epochs"}.
 
-    The trainer counts epochs, so a step budget becomes whole epochs: an epoch is
-    ceil(n / batch_size) batches (the train loader keeps the last partial batch)
-    and ceil(batches / grad_accum_steps) optimizer steps, and epochs =
-    ceil(max_train_steps / steps per epoch) — training runs at least the budget,
-    rounded up to the epoch. With max_train_steps null, `epochs` is the length.
-    warmup_ratio is a fraction of the total optimizer steps, handed to the
-    trainer as epochs (None = the trainer's default warmup)."""
+    The trainer counts epochs, so a step budget becomes whole epochs. An epoch is
+    ceil(n / batch_size) batches (the train loader keeps the last partial batch),
+    and the trainer steps the optimizer every grad_accum_steps batches counted
+    across epoch boundaries, so the run takes floor(epochs × batches /
+    grad_accum_steps) optimizer steps. epochs = ceil(max_train_steps ×
+    grad_accum_steps / batches) — training runs at least the budget, rounded up
+    to the epoch. With max_train_steps null, `epochs` is the length. warmup_ratio
+    is a fraction of the total optimizer steps, handed to the trainer as epochs
+    (None = the trainer's default warmup)."""
     batches = max(1, math.ceil(int(n_images) / int(lo.batch_size)))
-    per_epoch = max(1, math.ceil(batches / int(lo.grad_accum_steps)))
+    accum = int(lo.grad_accum_steps)
     if lo.max_train_steps is not None:
-        epochs = max(1, math.ceil(int(lo.max_train_steps) / per_epoch))
+        epochs = max(1, math.ceil(int(lo.max_train_steps) * accum / batches))
     else:
         epochs = int(lo.epochs)
     warmup = None if lo.warmup_ratio is None else float(lo.warmup_ratio) * epochs
-    return {"epochs": epochs, "steps": epochs * per_epoch, "warmup_epochs": warmup}
+    return {"epochs": epochs, "steps": epochs * batches // accum, "warmup_epochs": warmup}
 
 
 def train_tune(cfg, *, fit_train, ontology, base_weights: Path, out_dir: Path,

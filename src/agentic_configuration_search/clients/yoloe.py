@@ -443,12 +443,12 @@ class _CropReclassifier:
         model = AutoModelForImageClassification.from_pretrained(
             cfg["classifier_model_name"], num_labels=num,
             ignore_mismatched_sizes=True)
-        tune = LoraConfig(r=int(cfg["classifier_lora_r"]),
+        lora = LoraConfig(r=int(cfg["classifier_lora_r"]),
                           lora_alpha=int(cfg["classifier_lora_alpha"]),
                           lora_dropout=0.05,
                           target_modules=self._TARGETS[cfg["classifier_lora_target"]],
                           bias="none")
-        model = get_peft_model(model, tune)
+        model = get_peft_model(model, lora)
         _load_classifier_state(model, ckpt, root)
         self.model = model.eval().to(device)
         self.processor = AutoImageProcessor.from_pretrained(

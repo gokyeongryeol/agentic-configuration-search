@@ -366,14 +366,14 @@ def test_failure_rounds_follow_the_failure_kinds():
 
 # ------------------------------------------------- axes worth re-measuring after a champion change
 
-LORA = validate_axes({"rescorer": True, "tune": True})
+TUNE = validate_axes({"rescorer": True, "tune": True})
 
 
 def _stale_history():
     """R1: classifier held-out fail (on RES). R2: tune adopted — the champion changed."""
     return H0 + [_row(1, RES, [_cand("a", {"rescorer": True, "crop_classifier": True})],
                       evaluated=["a"]),
-                 _row(2, LORA, [_cand("b", {"rescorer": True, "tune": True})],
+                 _row(2, TUNE, [_cand("b", {"rescorer": True, "tune": True})],
                       adopted="b", evaluated=["b"])]
 
 
@@ -386,7 +386,7 @@ def test_axis_failed_under_an_earlier_champion_is_stale():
 
 
 def test_stale_clears_once_measured_under_the_new_champion():
-    h = _stale_history() + [_held_out_fail(3, LORA, "c", {"rescorer": True, "tune": True,
+    h = _stale_history() + [_held_out_fail(3, TUNE, "c", {"rescorer": True, "tune": True,
                                                          "crop_classifier": True})]
     st = axis_status(h, 2)
     assert not st.axes["crop_classifier"].stale(st.champion_round)
@@ -398,7 +398,7 @@ def test_unused_and_no_change_are_not_stale():
                                   skipped="axis_unused", unused_axes=["exemplar"]),
                             _cand("t", {"rescorer": True, "alias": "vlm"},
                                   skipped="fit_dev_identical")]),
-              _row(2, LORA, [_cand("b", {"rescorer": True, "tune": True})],
+              _row(2, TUNE, [_cand("b", {"rescorer": True, "tune": True})],
                    adopted="b", evaluated=["b"])]
     st = axis_status(h, 2)
     assert not st.axes["exemplar"].stale(st.champion_round)
@@ -407,7 +407,7 @@ def test_unused_and_no_change_are_not_stale():
 
 def test_failure_in_the_adoption_round_was_under_the_old_champion():
     """Other candidates of the adopting round were measured on the old champion — worth re-measuring."""
-    h = H0 + [_row(1, LORA, [_cand("b", {"rescorer": True, "tune": True}),
+    h = H0 + [_row(1, TUNE, [_cand("b", {"rescorer": True, "tune": True}),
                              _cand("k", {"rescorer": True, "crop_classifier": True})],
                    adopted="b", evaluated=["b", "k"])]
     st = axis_status(h, 2)
@@ -430,7 +430,7 @@ def test_an_attempt_without_an_outcome_still_counts_as_retried():
     """A try under the new champion that ended without an outcome (outside screen's
     top K) is still a try — a marker left on would have the board say "not retried"
     while the champion column says "screened"."""
-    h = _stale_history() + [_row(3, LORA, [_cand("c", {"rescorer": True, "tune": True,
+    h = _stale_history() + [_row(3, TUNE, [_cand("c", {"rescorer": True, "tune": True,
                                                       "crop_classifier": True})])]
     st = axis_status(h, 2)
     assert st.axes["crop_classifier"].tried == 2
@@ -455,7 +455,7 @@ def test_marker_is_left_off_axes_that_cannot_be_proposed_alone():
     from agentic_configuration_search.planner.board import board_lines
     h = H0 + [_row(1, RES, [_cand("a", {"rescorer": True, "exemplar": "base",
                                         "visual_negatives": "fp_crop"})], evaluated=["a"]),
-              _row(2, LORA, [_cand("b", {"rescorer": True, "tune": True})],
+              _row(2, TUNE, [_cand("b", {"rescorer": True, "tune": True})],
                    adopted="b", evaluated=["b"])]
     st = axis_status(h, 2)
     assert st.axes["visual_negatives"].stale(2) and st.axes["exemplar"].stale(2)
