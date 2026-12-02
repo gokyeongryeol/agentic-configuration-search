@@ -472,7 +472,7 @@ def test_detail_sample_is_representative():
 
 
 def test_no_rebuild_nudge_after_identity_refit():
-    """Downstream layers are no longer detached (the arm refits them) — the champion loses the
+    """Downstream layers are not detached (the arm refits them) — the champion loses the
     rescorer only when the refit ends as identity, and re-proposing on the same distribution is
     identity again. Leaving a rebuild nudge would just burn candidate slots."""
     champ = validate_axes({**BASELINE, "crop_classifier": True})
@@ -530,7 +530,7 @@ def test_text_negative_source_axis():
     with pytest.raises(ValueError, match="text_negative_k"):
         validate_axes({"text_negative_k": 2})            # quantity without a source
     with pytest.raises(ValueError, match="text_negatives"):
-        validate_axes({"text_negatives": True})          # the old boolean is invalid
+        validate_axes({"text_negatives": True})          # a boolean is not a value
 
 
 def test_alias_captioner_axis():
@@ -541,7 +541,7 @@ def test_alias_captioner_axis():
     with pytest.raises(ValueError, match="alias"):
         validate_axes({"alias": "pcm"})              # removed captioner
     with pytest.raises(ValueError, match="alias"):
-        validate_axes({"alias": True})               # the old boolean is invalid
+        validate_axes({"alias": True})               # a boolean is not a value
 
 
 def test_prompt_lists_tried_combinations(tmp_path):
@@ -994,8 +994,8 @@ def test_candidate_identical_to_champion_is_dropped():
 
 
 def test_legacy_invalid_base_falls_back_to_absolute_axes():
-    """A champion that does not validate under the current contract (an old run's
-    tiling: True, say) as base does not kill the round — candidate axes are read
+    """A champion that does not validate under the current contract (tiling: True,
+    say) as base does not kill the round — candidate axes are read
     as-is, without the increment."""
     legacy = {**BASELINE, "tiling": True}
     dropped: list = []

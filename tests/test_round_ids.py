@@ -1,10 +1,9 @@
 """Candidate ids are unique within a run — the loop adds a round prefix
 (r<round>_).
 
-Why: in validation runs the LLM restarted ids from cand_0 each round (cand_0 in
-both R1 and R2). Lookups are per round, so it was not a functional bug, but
-reports and logs became ambiguous. Carried candidates keep carry_<original id> —
-the original id already has a round prefix.
+The LLM may restart ids from cand_0 every round; lookups are per round, but
+reports and logs need ids unique across the run. Carried candidates keep
+carry_<original id> — the original id already has a round prefix.
 """
 
 from agentic_configuration_search.infer import gateway

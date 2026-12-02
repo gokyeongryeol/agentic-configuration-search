@@ -263,9 +263,9 @@ def sanitize_candidates(raw, *, max_candidates: int,
 
     Given base (the current champion's axes), candidate axes are read as an
     **increment** over it — omitted axes keep the champion's value, and turning
-    one off takes an explicit False. Without base, omitted axes are BASELINE
-    (the old behavior: an LLM listing only the axes it changes silently turned
-    the champion's axes off).
+    one off takes an explicit False. Without base, omitted axes are BASELINE — so
+    a caller must pass base, or a candidate listing only its changes would turn
+    the champion's axes off.
 
     Invalid candidates are removed — the planner only proposes and the gate
     adopts, so leniency here is harmless while propagating errors kills the loop.

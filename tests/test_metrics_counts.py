@@ -1,10 +1,10 @@
 """Count reuse in the gate bootstrap and threshold search — results are **exactly**
-the same as the previous computation.
+the same as re-matching on every resample / every candidate threshold (the
+equivalence references below).
 
-The gate bootstrap re-matched every image and class on every resample (2000 by
-default). Per-image TP/FP/FN do not depend on the resample, so they are counted
-once and only the integer sums are redone (the screen's fit_dev comparison
-already does this). The threshold search matches once per class, using the
+Per-image, per-class TP/FP/FN do not depend on the resample, so the gate counts
+them once and only redoes the integer sums (as the screen's fit_dev comparison
+does). The threshold search matches once per class, using the
 prefix property of score-ordered greedy matching (a higher-scored match does
 not depend on lower-scored detections).
 """
@@ -91,7 +91,7 @@ def test_image_class_counts_are_per_class_totals():
 
 def _old_estimate(per_image, category_id, *, floor, max_candidates, iou_thr, beta=1.0,
                   tol=0.0):
-    """The threshold search before the change — re-matches everything per candidate threshold."""
+    """Re-matching everything per candidate threshold — the equivalence reference for the threshold search."""
     scores = sorted({float(d["score"]) for rec in per_image for d in rec["detections"]
                      if d["category_id"] == category_id})
     if not scores:

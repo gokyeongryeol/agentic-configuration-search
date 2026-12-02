@@ -1297,7 +1297,7 @@ def test_carried_row_records_only_this_rounds_measurement(big_root, tmp_path,
 
 
 def test_planner_cannot_stop_the_run(big_root, tmp_path, monkeypatch):
-    """A planner saying stop (the old reply format) does not stop the run — only
+    """A planner reply carrying stop (not part of the reply schema) does not stop the run — only
     saturation, empty_rounds and the rounds cap do. It stops once empty_rounds
     rounds in a row measure nothing."""
     from agentic_configuration_search.config import config_from_dict

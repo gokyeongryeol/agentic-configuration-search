@@ -17,8 +17,8 @@ from agentic_configuration_search.workers import dinov3
 
 def test_plan_batches_matches_per_manifest_chunks():
     """Batches never cross a manifest boundary and are cut every BATCH from 0
-    within each manifest — the same batches as the old worker running one
-    manifest (same input → same output). Order is job order, then order within
+    within each manifest — the same batches as running one manifest at a time
+    (same input → same output). Order is job order, then order within
     the job."""
     plan = dinov3.plan_batches([130, 0, 64, 1], 64)
     assert plan == [(0, 0, 64), (0, 64, 128), (0, 128, 130),
