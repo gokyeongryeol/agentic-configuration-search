@@ -125,6 +125,8 @@ def main(argv=None) -> int:
 
     run_dir = Path(args.run_dir).resolve()
     cfg = load_config(args.config)
+    from agentic_configuration_search.diagnose.report import check_run_scoring
+    check_run_scoring(run_dir, cfg.objective, cfg.beta)   # prompts name the run's metric
     ds = load_dataset(Path(cfg.dataset).resolve(), seed=cfg.split.seed,
                       fit_train_ratio=cfg.split.fit_train_ratio)
     facts = DatasetFacts(n_classes=len(ds.ontology.classes),

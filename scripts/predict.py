@@ -168,6 +168,8 @@ def main(argv=None) -> int:
     tau = {int(k): float(v) for k, v in
            json.loads((run_dir / "champion_eval.json").read_text())["tau_test"].items()}
     cfg = load_config(args.config)
+    from agentic_configuration_search.diagnose.report import check_run_scoring
+    check_run_scoring(run_dir, cfg.objective, cfg.beta)   # numbers comparable with the run's
     repo_root = Path.cwd()
     ds = load_run_dataset(cfg)
     if args.images:

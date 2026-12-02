@@ -37,6 +37,18 @@ def _scoring(hist: list[dict]) -> tuple[str, float]:
     return "micro", 1.0
 
 
+def check_run_scoring(run_dir: Path, objective: str, beta: float) -> None:
+    """Refuse to score a run's champion on another metric — the scripts that
+    re-measure a run (predict, ablate, planner_replay) compare against values the
+    run recorded on its own (objective, β) (_scoring; micro, β = 1 without a
+    record). Raises ValueError on a mismatch, like a refused resume."""
+    rec_obj, rec_beta = _scoring(_history(run_dir))
+    if rec_obj != objective or abs(rec_beta - float(beta)) > 1e-9:
+        raise ValueError(f"{run_dir}: the run was scored with objective={rec_obj}, "
+                         f"beta={rec_beta:g} — the config has objective={objective}, "
+                         f"beta={float(beta):g}; use a config with the run's objective and beta")
+
+
 def _axes_delta(axes: dict, base: dict) -> dict:
     """Axis delta vs. the champion — a candidate is identified by its delta, not its name."""
     return {k: v for k, v in (axes or {}).items() if (base or {}).get(k) != v}

@@ -196,6 +196,8 @@ def main(argv=None) -> int:
                         "from the loop's)", url)
     raw["planner"] = planner
     cfg = config_from_dict(raw)
+    from agentic_configuration_search.diagnose.report import check_run_scoring
+    check_run_scoring(run_dir, cfg.objective, cfg.beta)   # marginals on the run's own metric
 
     ds = load_dataset(Path(cfg.dataset).resolve(), seed=cfg.split.seed,
                       fit_train_ratio=cfg.split.fit_train_ratio)
