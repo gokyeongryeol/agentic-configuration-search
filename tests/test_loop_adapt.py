@@ -683,3 +683,34 @@ def test_lora_arm_skipped_after_retune_restores_the_blend(root, tmp_path, monkey
         root, tmp_path, monkeypatch, {0.0: 0.6, 0.25: 0.6, 0.5: 0.6, 0.75: 0.7, 1.0: 0.6},
         arm_skip=True)
     assert not acc.evaluated and gateway.classifier_blend() == 0.5
+
+
+@pytest.mark.parametrize("max_steps", [None, 600])
+def test_classifier_step_budget_reaches_training(root, tmp_path, monkeypatch, max_steps):
+    """crop_classifier.max_steps goes from the config to the training call
+    (adapt_round._train_or_reuse) — and is left out at its default."""
+    _human_candidates_only(monkeypatch)
+    server = FakeAdapt()
+    monkeypatch.setattr(gateway, "infer_config", _fake_infer(root, server))
+    import agentic_configuration_search.loop.adapt_round as ar
+    seen = []
+    fake = _fake_train(tmp_path)
+
+    def recording(repo_root, **kw):
+        seen.append(kw.get("max_steps", "absent"))
+        kw.pop("max_steps", None)
+        return fake(repo_root, **kw)
+    monkeypatch.setattr(ar, "train_crop_classifier", recording)
+    cc = {"min_samples": 4, "min_background": 0, "margin": 0.01}
+    if max_steps is not None:
+        cc["max_steps"] = max_steps
+    cfg = config_from_dict({"planner": {"kind": "deterministic"}, "dataset": str(root),
+                            "crop_classifier": cc})
+    cand_file = tmp_path / "candidates.yaml"
+    cand_file.write_text("- id: fixcls\n  axes: {crop_classifier: true}\n  rationale: r\n")
+    run_rounds(root, out_dir=tmp_path / "run", planner="deterministic", rounds=1,
+               cfg=cfg, candidates_file=cand_file,
+               detector_hooks={"weights_ctl": lambda w: None, "adapt_ctl": server.ctl,
+                               "repo_root": tmp_path, "base_weights": tmp_path / "b-large"},
+               **_fakes())
+    assert seen == [max_steps if max_steps is not None else "absent"]
