@@ -62,7 +62,7 @@ class ClassDef:
     """One class. `name` is the normalized name (`prompt_name`) the whole pipeline
     uses (queries, tail training captions, material keys, planner); `raw_name` is
     the original name written in the dataset — used only for human-facing output
-    (pred.json). Empty means the same as name."""
+    (predictions.json of scripts/predict.py). Empty means the same as name."""
     id: int
     name: str
     slug: str
@@ -95,7 +95,7 @@ class Ontology:
         self.id_to_name = {c.id: c.name for c in self.classes}
         self.name_to_id = {c.name: c.id for c in self.classes}
         self.id_to_slug = {c.id: c.slug for c in self.classes}
-        # original names for human-facing output (pred.json)
+        # original names for human-facing output (scripts/predict.py's predictions.json)
         self.id_to_display = {c.id: c.raw_name for c in self.classes}
 
     @classmethod
