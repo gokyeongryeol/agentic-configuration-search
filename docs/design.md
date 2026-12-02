@@ -126,7 +126,7 @@ embeddings come from the frozen CLIP text tower, and the visual prompt encoder
 | `tune.*` | default | |
 |---|---|---|
 | `max_train_steps` | 2500 | optimizer steps (effective batch 8 → 20k images seen). `epochs` (10) is the length only when this is null |
-| `batch_size` · `grad_accum_steps` | 8 · 1 | effective batch = the product (the trainer's `nbs`). BatchNorm statistics are frozen, so a smaller `batch_size` with more `grad_accum_steps` trains the same recipe when memory is short |
+| `batch_size` · `grad_accum_steps` | 8 · 1 | effective batch = the product (the trainer's `nbs`). BatchNorm statistics are frozen, so a smaller `batch_size` with more `grad_accum_steps` keeps the effective batch when memory is short (the trainer's warmup ramps the accumulation up from 1) |
 | `lr` · `backbone_lr_scale` | 0.001 · 0.1 | AdamW |
 | `lr_scheduler` · `warmup_ratio` | cosine · 0.05 | warmup as a fraction of the total optimizer steps (null = the trainer's default) |
 | `dataloader_workers` | 2 | speed only — not in the reuse key |
@@ -147,9 +147,10 @@ embeddings come from the frozen CLIP text tower, and the visual prompt encoder
   last epoch picks nothing). fit_dev does not enter training or its reuse key;
   it only scores the λ arms.
 - **The step budget becomes whole epochs.** The trainer counts epochs: an epoch
-  is ceil(n / `batch_size`) batches and ceil(batches / `grad_accum_steps`)
-  optimizer steps, and epochs = ceil(`max_train_steps` / steps per epoch)
-  (`fitting.tune.schedule`), so training runs at least the budget. The warmup is
+  is ceil(n / `batch_size`) batches, and it steps the optimizer every
+  `grad_accum_steps` batches counted across epoch boundaries, so epochs =
+  ceil(`max_train_steps` × `grad_accum_steps` / batches)
+  (`fitting.tune.schedule`) and training runs at least the budget. The warmup is
   handed over in epochs (`warmup_ratio` × epochs; the trainer caps it so the
   last epoch is never warmup).
 - The delta holds every folded tensor training changed in all three parts, so

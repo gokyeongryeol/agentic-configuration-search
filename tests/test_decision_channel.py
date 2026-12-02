@@ -144,7 +144,7 @@ def test_arm_candidate_with_rescorer_is_gated_on_calibrated_channel(
 
 
 # --- guard: baseline state of detector-state candidates ------------------------
-# tune (tail arms) and the crop classifier both swap **detector state** (weights,
+# tune arms and the crop classifier both swap **detector state** (weights,
 # artifact). When both arrive in one round, the winning tune arm can still be
 # loaded while the classifier is trained, has its τ estimated and is evaluated on
 # holdout. If that classifier wins, the champion is served without the tune arm

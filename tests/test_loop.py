@@ -565,9 +565,9 @@ def test_diagnosis_uses_configured_small_object_cut(big_root, tmp_path, monkeypa
     assert "missed_small" in kinds(tmp_path / "b", 0.9)
 
 
-def test_untrainable_tune_never_reaches_tail_round(big_root, tmp_path, monkeypatch):
+def test_untrainable_tune_never_reaches_tune_round(big_root, tmp_path, monkeypatch):
     """If fit_train has fewer than tune.min_images images, a tune candidate is recorded
-    as invalid_axes at sanitization and never reaches the tail round (training wiring)."""
+    as invalid_axes at sanitization and never reaches the tune round (training wiring)."""
     import json as _json
 
     from agentic_configuration_search.config import config_from_dict
@@ -575,7 +575,7 @@ def test_untrainable_tune_never_reaches_tail_round(big_root, tmp_path, monkeypat
 
     monkeypatch.setattr(gateway, "infer_config", _fake_infer(_gt_lookup(big_root)))
     monkeypatch.setattr(tune_round, "run_tune_candidate", lambda *a, **k: (
-        _ for _ in ()).throw(AssertionError("reached the tail round")))
+        _ for _ in ()).throw(AssertionError("reached the tune round")))
 
     def llm(messages, **kw):
         return {"candidates": [{"id": "l", "axes": {"tune": True}, "rationale": "x"},

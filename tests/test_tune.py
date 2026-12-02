@@ -367,9 +367,12 @@ def test_schedule_turns_the_step_budget_into_whole_epochs():
     plan = schedule(_tune_cfg(), 100)
     assert plan["epochs"] == 193 and plan["steps"] == 193 * 13 >= 2500
     assert plan["warmup_epochs"] == pytest.approx(0.05 * 193)
-    # accumulation: batch 2 × 4 → 50 batches, 13 optimizer steps per epoch
+    # accumulation carries across epochs: batch 2 × 4 → 50 batches, 12.5 steps per epoch
     plan = schedule(_tune_cfg(batch_size=2, grad_accum_steps=4), 100)
-    assert plan["epochs"] == 193 and plan["steps"] == 193 * 13
+    assert plan["epochs"] == 200 and plan["steps"] == 2500
+    # batch 8 × 2 → 13 batches; 385 epochs → 2502 steps (an epoch-wise count would give 2695)
+    plan = schedule(_tune_cfg(grad_accum_steps=2), 100)
+    assert plan["epochs"] == 385 and plan["steps"] == 2502 >= 2500
     # without a step budget, epochs is the length; null warmup = the trainer's default
     plan = schedule(_tune_cfg(max_train_steps=None, epochs=7, warmup_ratio=None), 100)
     assert plan["epochs"] == 7 and plan["warmup_epochs"] is None

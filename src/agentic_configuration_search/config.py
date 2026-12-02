@@ -158,7 +158,8 @@ class TuneCfg:
     max_train_steps: int | None = 2500
     # effective batch = batch_size × grad_accum_steps (8). BatchNorm statistics are
     # frozen during training (workers/yoloe_tune.py), so a smaller batch with more
-    # accumulation trains the same recipe — use it if memory is short
+    # accumulation keeps the effective batch — use it if memory is short (the
+    # trainer's warmup ramps the accumulation up from 1)
     batch_size: int = 8
     grad_accum_steps: int = 1
     lr: float = 1e-3                 # AdamW lr0 (the worker pins optimizer=AdamW)

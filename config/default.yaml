@@ -154,7 +154,7 @@ tune:                                     # full fine-tune (backbone, neck, head
   margin: 0.01                            # adopt the arm only if fit_dev ΔF(β) exceeds this
   epochs: 10                              # training length only when max_train_steps is null
   max_train_steps: 2500                   # training length in optimizer steps, run to the end (no early stopping), rounded up to whole epochs. Effective batch 8 → 20k images seen
-  batch_size: 8                           # if memory is short, lower it and raise grad_accum_steps (BatchNorm statistics are frozen, so the recipe stays the same)
+  batch_size: 8                           # if memory is short, lower it and raise grad_accum_steps (BatchNorm statistics are frozen, so only the effective batch matters)
   grad_accum_steps: 1                     # gradient accumulation (effective batch = batch_size × this)
   lr: 0.001                               # AdamW lr0 (the worker pins optimizer=AdamW)
   backbone_lr_scale: 0.1                  # backbone lr multiplier — the backbone is fine-tuned too, so its pretrained features move less (1.0 = same lr)
