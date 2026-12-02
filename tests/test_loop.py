@@ -1383,3 +1383,20 @@ def test_resume_refuses_a_run_without_recorded_scoring(big_root, tmp_path, monke
     with pytest.raises(ValueError, match="records no objective and beta"):
         run_rounds(big_root, out_dir=out, planner="deterministic", rounds=2, resume=True,
                    **_fakes())
+
+
+def test_per_class_fit_dev_f_keeps_duplicate_class_names_apart():
+    """Duplicate class names are allowed (told apart by id) — the per-class fit_dev F
+    the macro planner reads keeps one entry per class (name#id for a shared name)."""
+    from types import SimpleNamespace
+    from agentic_configuration_search.loop.runner import _champion_summary, class_labels
+    onto = SimpleNamespace(classes=[SimpleNamespace(id=1, name="car"),
+                                    SimpleNamespace(id=2, name="car"),
+                                    SimpleNamespace(id=3, name="bus")])
+    labels = class_labels(onto)
+    assert labels == ["car#1", "car#2", "bus"]
+    champ = {"axes": {}, "round": 1, "id": "c", "eval": {"objective_f": 0.5},
+             "setting": {"fit_dev_objective_f": 0.5, "configs": [], "per_class": {},
+                         "fit_dev_counts": [[[1, 0, 0], [0, 0, 1], [1, 1, 0]]]}}
+    per = _champion_summary(champ, labels, 1.0, "macro")["fit_dev_class_f"]
+    assert per == {"car#1": 1.0, "car#2": 0.0, "bus": pytest.approx(0.6667, abs=1e-4)}

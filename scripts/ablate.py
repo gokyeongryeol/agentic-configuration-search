@@ -214,6 +214,7 @@ def main(argv=None) -> int:
 
     cat_ids = [c.id for c in ds.ontology.classes]
     results = {"dataset": run_dir.parent.name, "champion_axes": active,
+               "objective": cfg.objective, "beta": float(cfg.beta),
                "holdout_split": ds.holdout_split, "ablations": []}
 
     hooks = build_hooks(cfg, REPO, work, llm_base_url=planner.get("base_url"))

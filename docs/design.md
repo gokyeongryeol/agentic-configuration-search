@@ -763,7 +763,7 @@ runs/<dataset>/run/
   `source` (carryover, human, fallback — the deterministic fallback of a failed
   LLM round — or rule — the tune_first candidate), `remedy` (deterministic candidates),
   `prescreen` (the subset verdict) and `tiling_f` (tiling candidates' fit_dev
-  comparison); the round's champion summary carries `objective`, `beta` (a resume checks them), `fit_dev_class_f` (per-class fit_dev F(β)) and `classifier_lambda`; round rows carry
+  comparison); the round's champion summary carries `objective`, `beta` (a resume checks them), `fit_dev_class_f` (per-class fit_dev F(β), keyed by class name — `name#id` when names repeat) and `classifier_lambda`; round rows carry
   `pass_cache`, and decisions `reasks`/`free_reasks`. `plan` is the LLM
   response's `expected_gain`, `cost_min` and `differs`; only a malformed field
   is dropped.
