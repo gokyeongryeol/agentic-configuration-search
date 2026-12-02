@@ -166,7 +166,7 @@ def rescored_split_score(cfg, ds, setting: dict, rescorer, preds: dict,
                                               objective=cfg.objective))
     return {"per_class": per_class, "thresholds": thresholds,
             "objective_f": score, "records": records, "floor_records": floor_recs,
-            "per_class_prf": {cid: metrics.class_prf_at(records, cid, 0.0, iou)
+            "per_class_prf": {cid: metrics.class_prf_at(records, cid, 0.0, iou, cfg.beta)
                               for cid in cat_ids}}
 
 
