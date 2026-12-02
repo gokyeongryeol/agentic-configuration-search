@@ -22,7 +22,7 @@ Re-screening would ask another question, "how well can it do without that layer"
                                                       running planner vLLM
   tiling                                              tiling turned off in the setting's configs
   rescorer                                            the calibration is not applied
-  lora                                                the detector goes back to the base weights
+  tune                                                the detector goes back to the base weights
   crop_classifier                                     the classifier artifact and blend λ are removed
 
 Usage:
@@ -54,7 +54,7 @@ MINING_AXES = ("exemplar", "alias", "text_negatives", "visual_negatives")
 # Only the 8 components are ablated. Count knobs (exemplar_base_k etc.) are not
 # separate layers but settings of the axes above, so they are not removed on their own.
 COMPONENTS = ("exemplar", "alias", "text_negatives", "visual_negatives",
-              "tiling", "rescorer", "lora", "crop_classifier")
+              "tiling", "rescorer", "tune", "crop_classifier")
 OFF = (None, False, "none", "off", 0)
 
 
@@ -174,7 +174,7 @@ def main(argv=None) -> int:
     raw = yaml.safe_load(Path(args.config).read_text())
     # pin every worker to this GPU so a running experiment is not touched
     dev = f"cuda:{args.gpu}"
-    for section in ("detector", "mine", "lora"):
+    for section in ("detector", "mine", "tune"):
         raw[section] = {**raw.get(section, {}), "device": dev}
     # No planner is used (kind=deterministic — no new vLLM is launched). The
     # re-mining LLM hooks (alias and negative refinement, VLM captions) must match
@@ -278,7 +278,7 @@ def main(argv=None) -> int:
                                     "refine_alias_fn", "refine_negatives_fn")})
         elif drop == "rescorer":
             resc2 = None
-        elif drop == "lora":
+        elif drop == "tune":
             weights2 = None                    # base weights
         elif drop == "crop_classifier":
             adapt2, lam2 = None, None

@@ -295,16 +295,16 @@ def test_quantity_axes_default_none_is_baseline():
 
 def test_same_axis_reproposed_after_champion_change():
     """Core contract of combo-level dedup: an axis rejected under an old champion may be retried
-    once the champion changes (a new combo) — e.g. lora rejected in the text-only era is
+    once the champion changes (a new combo) — e.g. tune rejected in the text-only era is
     proposed again after exemplar is accepted."""
-    old_try = {**BASELINE, "lora": True}                 # lora tried on text-only
+    old_try = {**BASELINE, "tune": True}                 # tune tried on text-only
     new_champ = {**BASELINE, "exemplar": "base"}
     history = [{"champion": {"axes": BASELINE}, "candidates": [{"axes": old_try}]},
                {"champion": {"axes": new_champ}, "candidates": []}]
     out = deterministic.propose(history, _diag(fn={"missed": 5}))
-    lora_cands = [c for c in out["candidates"] if c["axes"]["lora"]]
-    assert lora_cands, "champion changed but lora is not re-proposed"
-    assert lora_cands[0]["axes"]["exemplar"] == "base"   # new combo on top of the new champion
+    tune_cands = [c for c in out["candidates"] if c["axes"]["tune"]]
+    assert tune_cands, "champion changed but tune is not re-proposed"
+    assert tune_cands[0]["axes"]["exemplar"] == "base"   # new combo on top of the new champion
 
 
 def test_exact_combo_never_reproposed():
@@ -388,7 +388,7 @@ def test_compact_history_carries_rejection_magnitude():
         "candidates": [
             {"id": "near", "axes": {"alias": "vlm"}, "adopted": False,
              "fit_dev_micro_f_beta": 0.72},
-            {"id": "arm", "axes": {"lora": True}, "skipped": "lora_gate",
+            {"id": "arm", "axes": {"tune": True}, "skipped": "tune_gate",
              "note": "best candidate fit_dev ΔF(β) +0.0020 ≤ margin 0.01",
              "arm_gate": {"delta": 0.002, "margin": 0.01}},
         ],
@@ -402,7 +402,7 @@ def test_compact_history_carries_rejection_magnitude():
     assert near["gate_delta"] == 0.005 and near["gate_ci_lo"] == -0.001
     assert near["fit_dev_micro_f_beta"] == 0.72
     assert "note" not in arm
-    assert arm["reason"] == ("tail fine-tune arm gate failed: best fit_dev delta "
+    assert arm["reason"] == ("tune arm gate failed: best fit_dev delta "
                              "+0.0020 <= margin 0.01")
     assert "held_out_micro_f_beta" not in arm        # absent for a candidate that never reached holdout
 
@@ -774,48 +774,48 @@ def test_compact_history_carries_tiling_used():
     assert row["tiling_used"] is False
 
 
-# ------------------------------------------------- lora tripwire, decided up front
-# If fit_train has fewer than lora.min_images images, a lora candidate is rejected by
-# lora_gate without training — an outcome the data already decides, so it is
+# ------------------------------------------------- tune tripwire, decided up front
+# If fit_train has fewer than tune.min_images images, a tune candidate is rejected by
+# tune_gate without training — an outcome the data already decides, so it is
 # blocked before it uses a candidate slot.
 
-SMALL = DatasetFacts(n_classes=3, n_fit_train=8, lora_min_images=20)
+SMALL = DatasetFacts(n_classes=3, n_fit_train=8, tune_min_images=20)
 
 
-def test_lora_invalid_when_fit_train_below_min_images():
-    with pytest.raises(ValueError, match="lora.*8.*20"):
-        validate_axes({"lora": True}, facts=SMALL)
-    ok = DatasetFacts(n_classes=3, n_fit_train=20, lora_min_images=20)
-    assert validate_axes({"lora": True}, facts=ok)["lora"] is True
-    assert validate_axes({"lora": True})["lora"] is True       # no facts = no constraint
+def test_tune_invalid_when_fit_train_below_min_images():
+    with pytest.raises(ValueError, match="tune.*8.*20"):
+        validate_axes({"tune": True}, facts=SMALL)
+    ok = DatasetFacts(n_classes=3, n_fit_train=20, tune_min_images=20)
+    assert validate_axes({"tune": True}, facts=ok)["tune"] is True
+    assert validate_axes({"tune": True})["tune"] is True       # no facts = no constraint
 
 
-def test_axis_values_hide_untrainable_lora():
+def test_axis_values_hide_untrainable_tune():
     from agentic_configuration_search.planner.axes import axis_values
-    assert axis_values(SMALL)["lora"] == (False,)
-    assert axis_values(DatasetFacts())["lora"] == (False, True)
+    assert axis_values(SMALL)["tune"] == (False,)
+    assert axis_values(DatasetFacts())["tune"] == (False, True)
 
 
-def test_deterministic_skips_untrainable_lora():
+def test_deterministic_skips_untrainable_tune():
     diag = _diag(fn={"missed": 9})
-    assert any(c["axes"]["lora"] for c in
+    assert any(c["axes"]["tune"] for c in
                deterministic.propose([], diag, max_candidates=10)["candidates"])
     out = deterministic.propose([], diag, max_candidates=10, facts=SMALL)
-    assert out["candidates"] and not any(c["axes"]["lora"] for c in out["candidates"])
+    assert out["candidates"] and not any(c["axes"]["tune"] for c in out["candidates"])
 
 
-def test_llm_prompt_and_response_drop_untrainable_lora(tmp_path):
+def test_llm_prompt_and_response_drop_untrainable_tune(tmp_path):
     seen = {}
 
     def chat(messages, **kw):
         seen["prompt"] = messages[-1]["content"]
         return {"candidates": [
-            {"id": "l", "axes": {"lora": True}, "rationale": "x"},
+            {"id": "l", "axes": {"tune": True}, "rationale": "x"},
             {"id": "t", "axes": {"tiling": 2}, "rationale": "y"}], "stop": False}
 
     out = LLMPlanner(chat=chat, artifact_dir=tmp_path, facts=SMALL).propose([], {})
-    lora = next(l for l in seen["prompt"].splitlines() if l.startswith("lora | "))
-    assert lora.split(" | ")[1] == "BLOCKED"
+    tune = next(l for l in seen["prompt"].splitlines() if l.startswith("tune | "))
+    assert tune.split(" | ")[1] == "BLOCKED"
     assert [c["id"] for c in out["candidates"]] == ["t"]
     assert out["dropped"][0]["id"] == "l"
     assert out["dropped"][0]["skipped"] == "invalid_axes"
@@ -852,9 +852,9 @@ def test_carryover_skips_invalid_identical_or_disabled():
     assert deterministic.carryover(
         _carry_history({"exemplar": "base"}, winner_axes={"exemplar": "base"})) == []
     # combinations the data blocks (facts) are not carried
-    small = DatasetFacts(n_classes=2, n_fit_train=5, lora_min_images=20)
+    small = DatasetFacts(n_classes=2, n_fit_train=5, tune_min_images=20)
     assert deterministic.carryover(
-        _carry_history({"lora": True}, winner_axes={"exemplar": "base"}),
+        _carry_history({"tune": True}, winner_axes={"exemplar": "base"}),
         facts=small) == []
     # nor are ones that turn on a disabled axis
     assert deterministic.carryover(
@@ -919,13 +919,13 @@ def test_llm_prompt_lists_carried_candidates_only_when_present(tmp_path):
 def test_sanitize_merges_candidate_over_champion():
     """The planner lists only the axes it changes — omitted axes keep the
     champion's value. They used to be filled from BASELINE, silently turning the
-    champion's axes (rescorer, lora, ...) off."""
-    champ = validate_axes({"rescorer": True, "lora": True})
+    champion's axes (rescorer, tune, ...) off."""
+    champ = validate_axes({"rescorer": True, "tune": True})
     out = sanitize_candidates([{"id": "t", "axes": {"tiling": 2}},
                                {"id": "off", "axes": {"rescorer": False}}],
                               max_candidates=3, base=champ)
-    assert out[0]["axes"] == validate_axes({"rescorer": True, "lora": True, "tiling": 2})
-    assert out[1]["axes"]["rescorer"] is False and out[1]["axes"]["lora"] is True
+    assert out[0]["axes"] == validate_axes({"rescorer": True, "tune": True, "tiling": 2})
+    assert out[1]["axes"]["rescorer"] is False and out[1]["axes"]["tune"] is True
 
 
 def test_llm_candidates_keep_champion_axes(tmp_path):
@@ -1263,7 +1263,7 @@ def test_a_transient_error_gets_one_retry():
     deterministic failure does not repeat every round)."""
     from agentic_configuration_search.planner.axes import validate_axes
     from agentic_configuration_search.planner.deterministic import tried_combos
-    axes = validate_axes({"lora": True})
+    axes = validate_axes({"tune": True})
     key = tuple(sorted(axes.items()))
     once = [{"candidates": [{"id": "a", "axes": axes, "requested_axes": axes,
                              "skipped": "error"}]}]

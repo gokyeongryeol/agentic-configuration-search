@@ -10,7 +10,7 @@ Datasets use the Roboflow layout (`train/`, `valid/`, `test/`).
 
 | split | role |
 |---|---|
-| `train` (80% `fit_train` / 20% `fit_dev`) | builds all materials — prompts from all of `train`, tail fine-tune / rescorer / crop classifier trained on `fit_train` (a subset of it above `subsample.max_images` — below); `fit_dev` scores candidates |
+| `train` (80% `fit_train` / 20% `fit_dev`) | builds all materials — prompts from all of `train`, tune / rescorer / crop classifier trained on `fit_train` (a subset of it above `subsample.max_images` — below); `fit_dev` scores candidates |
 | `valid` (holdout) | per-class thresholds τ_c, adoption decision, saturation |
 | `test` | never read by the loop — measures the final champion once |
 
@@ -19,7 +19,7 @@ the run records this as `holdout_split` in `run_summary.json`.
 
 ### fit_train subset — training time does not follow the dataset size
 
-The three trainings (tail fine-tune, rescorer discriminator, crop classifier)
+The three trainings (tune, rescorer discriminator, crop classifier)
 read fit_train as is, so their time grows with its size. When fit_train is
 larger than `subsample.max_images` (500), only that many images are used for
 training (`null` turns it off — a cap of 0 is refused by config, since it reads as
@@ -69,7 +69,7 @@ class names when it is built: it lowercases them and turns every run of
 non-letter, non-digit characters into a single space (`core.coco.prompt_name`).
 There is no option to turn this off.
 
-- Every name inside the pipeline is the normalized one: text queries, tail
+- Every name inside the pipeline is the normalized one: text queries, tune
   training captions, material class keys, the crop classifier, the rescorer and
   the planner prompt. Manual aliases (`mine.text_aliases`) are normalized too,
   keys and phrases.
@@ -89,7 +89,7 @@ Every round, apart from the axes:
 | step | split |
 |---|---|
 | diagnosis (planner input) | all of train inferred with the champion and split by cause (with samples); the holdout as aggregates only. Thresholds are the champion's holdout thresholds — planner input only, never fed into materials |
-| screen | `fit_dev` — fixes the candidate's config, per-class thresholds and modality, and sends the top `screen.top_k` ordinary candidates to holdout (lora and classifier arms go to holdout on their own margin, outside `top_k`) |
+| screen | `fit_dev` — fixes the candidate's config, per-class thresholds and modality, and sends the top `screen.top_k` ordinary candidates to holdout (tune and classifier arms go to holdout on their own margin, outside `top_k`) |
 | adoption, saturation | holdout (`valid`, or `test` when there is no `valid`) — compared with the champion at holdout thresholds; adopted only if the paired-bootstrap lower bound is ≥ `gate.margin`, Δ > 0 and Δ ≥ `gate.min_delta` (0.005) |
 | final measurement | `test` (when `valid` was the holdout) — the settled champion, once, outside the loop (`scripts/predict.py --split test`) |
 
@@ -106,15 +106,57 @@ line) that equals the baseline behavior exactly.
 | `visual_negatives` — Negative visual | `false`: no suppression crops<br>`fp_crop` · `gt_crop` · `background`: crops from the same sources as `text_negatives` — mining-pass false positives, other classes' GT (not valid on single-class datasets; needs no mining pass), or false positives overlapping no GT — as negative image prompts (needs `exemplar`), emulated as IoU suppression. The suppression IoU threshold is chosen on fit_dev by screen, one config shared across classes, among a config without negatives and `search.neg_eta_grid` (0.25, 0.35, 0.5, 0.65, 0.75 — lower suppresses more)<br>count `visual_negative_k` ∈ {1, 2, 4} (default 1) |
 | `rescorer` — Score calibration | `false`: detection scores as-is<br>`true`: a discriminator recalibrates scores. The per-class mixing weight α_c is chosen on fit_dev from `rescorer.alphas` (0, 0.1, 0.25, 0.5, 1, 2, 3, 4), and is non-zero only when the gain exceeds `rescorer.margin` (α_c = 0 is the original score) |
 | `crop_classifier` — Re-classification | `false`: detected classes as-is<br>`true`: a SigLIP2+LoRA classifier gives class probabilities per detection box, blended with λ ∈ `crop_classifier.lambdas` (0, 0.25, 0.5, 0.75, 1): class = foreground argmax c*, score = s^(1−λ)·p(c*)^λ. λ = 0 is relabel-only (scores unchanged); a box whose argmax is background is not dropped — its score goes down and the per-class thresholds decide. Trained once per run (`<run>/classifier_cache/`, `crop_classifier.reuse`); each proposal re-scores only the λ grid on the current champion. Training uses every crop for a fixed length (the worker constant `EPOCHS` epochs, or `crop_classifier.max_steps` steps when set) with no validation split or early stopping, and keeps the last weights |
-| `lora` — Tail fine-tune | `false`: base weights<br>`true`: fine-tunes the YOLOE tail on fit_train and interpolates with the base over `lora.lambdas` (0, 0.25, 0.5, 0.75, 1) — λ = 0 is the base. Not searched when fit_train has fewer than `lora.min_images` (20) images. The key keeps the name `lora` for history compatibility. On disk a candidate keeps only one small descriptor JSON per λ > 0 arm; the tuned tail subset (`tuned_tail.pt`) lives in the run's training cache `lora_cache/<digest>/` — arms are interpolated in memory, λ = 0 is the base itself, and the trainer's full-model checkpoints are deleted after training. Training runs once per run: its inputs (fit_train and ontology content, base weights path, `run_seed`, `lora.epochs`·`batch_size`·`lr`) do not depend on the champion, so later lora candidates (same round, carried, later rounds, after resume) rebuild the arms from the cached subset and re-score them, recording `delta_reused` ({tail: {round, id}}). An entry counts only once its `key.json` is written after training; one without it is retrained. The crop classifier is not reused — its training crops are mined from the current setting's FPs |
+| `tune` — Detector fine-tune | `false`: base weights<br>`true`: fully fine-tunes the YOLOE detector (backbone, neck and head — preset `bb-ft_neck-ft_head-ft`, the backbone at lr × `tune.backbone_lr_scale`) on fit_train and interpolates with the base over `tune.lambdas` (0, 0.25, 0.5, 0.75, 1) — λ = 0 is the base. Not searched when fit_train has fewer than `tune.min_images` (20) images. Training runs a fixed length (`tune.max_train_steps`, 2500 optimizer steps) to the end with no early stopping and keeps the last weights (recipe below). On disk a candidate keeps only one small descriptor JSON per λ > 0 arm; the tuned delta (`tuned.pt` — only the tensors training changed) lives in the run's training cache `tune_cache/<digest>/` — arms are interpolated in memory, λ = 0 is the base itself, and the trainer's full-model checkpoints are deleted after training. Training runs once per run: its inputs (fit_train and ontology content, base weights path, `run_seed`, the preset and the recipe fields that change the result — `fitting.tune.TRAIN_FIELDS`, plus `tune.epochs` when `max_train_steps` is null) do not depend on the champion, so later tune candidates (same round, carried, later rounds, after resume) rebuild the arms from the cached delta and re-score them, recording `delta_reused` ({tune: {round, id}}). An entry counts only once its `key.json` is written after training; one without it is retrained. The crop classifier is not reused — its training crops are mined from the current setting's FPs |
 | `tiling` — Tiling | `false`: full image only<br>g ∈ {2, 3, 4, 5, 6}: a config that also infers the image as g×g tiles and merges (by default with SAHI GreedyNMM: only detections scoring ≥ `search.tiling_merge_min_score` (0.3) are merged, and those below it are kept minus the ones overlapping a merged result — `search.tiling_merge` also offers `nmm` and `nms`). Zoom (g−1)(1−overlap)+1 (at overlap 0.5, g=2 is 1.5×, g=3 is 2×), 1+g² forwards per image per pass. The planner picks the first grid from the missed_small sizes and the TP sizes the champion already detects (s*). If grid g went unused under the current champion, grids ≥ g are rejected as `tiling_blocked` until the champion changes (raising is only recommended, not enforced). Exception: if g lost to no tiling on fit_dev only within noise (one-sided paired-bootstrap upper bound `tiling_f.gap_ub` ≥ 0) and fell short on zoom (for the median m of the class with the most missed_small, m·zoom(g) < s* ≤ m·zoom(g+1), s* = the `search.tiling_tp_quantile` quantile of that class's champion TP sizes — m and s* are both train sizes counted at the champion's fit_dev screen thresholds, so holdout plays no part; with fewer than `search.tiling_tp_min` TPs there is no verdict), g+1 is opened — once, until a g+1 reaches screen (several g+1 candidates in the same proposal all pass). Grids ≥ `screen.prescreen_min_grid` (2) are first screened on a fit_dev subset |
 
 An axis that is on may still go unused by the setting — screen picks whichever
 is better on fit_dev (exemplar against text prompts per class, tiling against
 the untiled config).
 
+### Tune training recipe
+
+The tune axis has one training scope, `bb-ft_neck-ft_head-ft`: backbone (bb),
+neck and head are all fully fine-tuned (ft). The backbone is the first
+`len(yaml["backbone"])` modules and trains at lr × `tune.backbone_lr_scale`
+(0.1), so its pretrained features move less than the layers above. The text
+embeddings come from the frozen CLIP text tower, and the visual prompt encoder
+(SAVPE) gets no gradient from text-prompted training, so promptability is kept
+(`workers/yoloe_tune.py`).
+
+| `tune.*` | default | |
+|---|---|---|
+| `max_train_steps` | 2500 | optimizer steps (effective batch 8 → 20k images seen). `epochs` (10) is the length only when this is null |
+| `batch_size` · `grad_accum_steps` | 8 · 1 | effective batch = the product (the trainer's `nbs`). BatchNorm statistics are frozen, so a smaller `batch_size` with more `grad_accum_steps` trains the same recipe when memory is short |
+| `lr` · `backbone_lr_scale` | 0.001 · 0.1 | AdamW |
+| `lr_scheduler` · `warmup_ratio` | cosine · 0.05 | warmup as a fraction of the total optimizer steps (null = the trainer's default) |
+| `dataloader_workers` | 2 | speed only — not in the reuse key |
+
+- **Training starts from the base exactly.** The released checkpoint is saved
+  fused (each Conv's BatchNorm folded into the conv weight and a conv bias),
+  while the trainer builds an unfused model from the yaml, so loading by key
+  keeps the conv weights but loses every folded bias. The worker puts each
+  folded bias back as its BatchNorm's shift, with an identity scale and
+  statistics, and refuses to train unless the model, folded again, equals the
+  base. BatchNorm statistics stay frozen (eval mode) during training; the
+  scale and shift learn. After training the model is folded the same way, so
+  the delta has the base checkpoint's keys.
+- **AdamW warmup starts every group at 0**, biases included (the trainer's
+  0.1 bias warmup is meant for SGD).
+- **Fixed length, no early stopping.** Training runs the whole length with
+  `val=False` and keeps the last weights (the trainer's own check after the
+  last epoch picks nothing). fit_dev does not enter training or its reuse key;
+  it only scores the λ arms.
+- **The step budget becomes whole epochs.** The trainer counts epochs: an epoch
+  is ceil(n / `batch_size`) batches and ceil(batches / `grad_accum_steps`)
+  optimizer steps, and epochs = ceil(`max_train_steps` / steps per epoch)
+  (`fitting.tune.schedule`), so training runs at least the budget. The warmup is
+  handed over in epochs (`warmup_ratio` × epochs; the trainer caps it so the
+  last epoch is never warmup).
+- The delta holds every folded tensor training changed in all three parts, so
+  it is about the size of the trainable parameters (yoloe-26x: ~0.28 GB).
+
 Axes not to search on a dataset go in `search.disabled_axes` by the axis keys
-in the table (e.g. `[lora, tiling]`). The count keys (`exemplar_base_k`, `exemplar_fn_k`,
+in the table (e.g. `[tune, tiling]`). The count keys (`exemplar_base_k`, `exemplar_fn_k`,
 `text_negative_k`, `visual_negative_k`) can be disabled on their own too (the
 count stays at its default or the champion's value), and
 `search.disabled_values` bans single values (e.g. `{text_negatives: [gt_crop]}`).
@@ -136,7 +178,7 @@ holdout (thresholds included) feeds materials (`test_materialize_purity` and
 
 - **train** is all of `fit_train` + `fit_dev`. Prompt materials (alias,
   exemplar, negatives) are mined from all of train; axes that train a model
-  (rescorer, lora, crop_classifier) use only `fit_train`, so what they learn is
+  (rescorer, tune, crop_classifier) use only `fit_train`, so what they learn is
   measured fairly on `fit_dev`.
 - **Mining pass**: train inferred with the candidate's exemplars (a GT k-center
   selection if it has none), without negatives or tiling, at the floor
@@ -152,7 +194,7 @@ holdout (thresholds included) feeds materials (`test_materialize_purity` and
 | `visual_negatives` | train: `visual_negative_k` crops per class from the value's source (`fp_crop` mining-pass false positives, `gt_crop` other classes' GT, `background` false positives overlapping no GT) | from the semantic grid, one config shared by all classes among the one without negatives and the suppression IoU grid (`search.neg_eta_grid`) | 〃 |
 | `tiling` | none — an inference setting | tiled and untiled configs are chosen from the same grid, shared by all classes (a text-only candidate runs the text pass per tiling variant). If untiled wins, `axis_unused`. Grids ≥ `screen.prescreen_min_grid` are first screened on a `fit_dev` subset | 〃 |
 | `rescorer` | `fit_train`: discriminator training (area statistics over all of train, row cap `rescorer.max_train_rows`) | per-class α grid — identity unless the gain exceeds `rescorer.margin` | 〃 |
-| `lora` | `fit_train`: YOLOE tail fine-tune (no validation split during training) | λ grid — the arm's ΔF must exceed `lora.margin` | 〃 |
+| `tune` | `fit_train`: YOLOE full fine-tune (fixed length, no early stopping or validation split) | λ grid — the arm's ΔF must exceed `tune.margin` | 〃 |
 | `crop_classifier` | `fit_train`: GT crops (positive) and false positives from a fit_train pass (background), mined at the `fit_dev` thresholds (fixed-length training, no early stopping) | the λ grid is scored on `fit_dev`; the best ΔF must exceed `crop_classifier.margin` | 〃 |
 
 ## Round loop
@@ -165,7 +207,7 @@ The diagnosis comes first: it is of the champion at the start of the round
 (reused when the champion and config are unchanged — see below), and it is the
 planner's input for the same round.
 
-- **screen** passes only the top-K ordinary candidates to holdout (lora and
+- **screen** passes only the top-K ordinary candidates to holdout (tune and
   classifier arms are judged on their own margin and are not counted in `top_k`). A candidate that
   changes only tiling and raises the grid above the champion's to ≥
   `screen.prescreen_min_grid` (2 by default, i.e. every grid — grid 2 already
@@ -193,7 +235,7 @@ planner's input for the same round.
   value (alias=vlm, exemplar=fn_arm …) and quantity axes (`exemplar_base_k`,
   `exemplar_fn_k`, …) are its variants. A combination containing any clearly-lost value
   is a variant too. The axes covered are alias, exemplar, text_negatives,
-  visual_negatives and tiling — rescorer, lora and crop_classifier are left out
+  visual_negatives and tiling — rescorer, tune and crop_classifier are left out
   because their expensive part (refit, training) comes before the comparison,
   as are values that ever changed the champion and human or carried
   candidates. Holdout results are not used for the verdict.
@@ -202,7 +244,7 @@ planner's input for the same round.
   `fit_dev_lost`) and those whose per-image fit_dev (tp, fp, fn) all equal the
   champion's (`fit_dev_identical`) are not sent to holdout
   (`screen.skip_fit_dev_losers`, on by default). The same rule applies to plain
-  and carried candidates and to the lora and classifier arms, and `top_k`
+  and carried candidates and to the tune and classifier arms, and `top_k`
   counts only sendable candidates (the next candidate fills a freed slot).
   Without comparison rows nothing is filtered.
 - **decide** adopts a candidate only if the one-sided paired-bootstrap lower
@@ -337,7 +379,7 @@ planner's input for the same round.
   summary whose size does not depend on the class count (classes text won and
   the narrowest margin); the full per-class record would make the budget
   guard shrink the history window on datasets with many classes.
-- lora and crop_classifier change the detector state (weights / artifact), so
+- tune and crop_classifier change the detector state (weights / artifact), so
   they are processed after the other candidates, and the state is restored if
   they are not adopted. Once adopted they are not turned off: the state stays
   loaded while other candidates are measured, so a candidate turning one off
@@ -362,17 +404,17 @@ planner's input for the same round.
   relabel-only. While the champion has a classifier, ordinary candidates
   re-choose λ on their own setting before the rescorer refit
   (`crop_classifier.retune_lambda`), switching only when another λ beats the
-  champion's by more than `crop_classifier.margin`. Lora candidates re-choose
-  it too, on the winning arm: lora changes the detections themselves, so a
+  champion's by more than `crop_classifier.margin`. Tune candidates re-choose
+  it too, on the winning arm: tune changes the detections themselves, so a
   layer below it (classifier λ, then the rescorer) is refit on top, and with
   the winning arm loaded only λ changes, so the detector responses are the same
   and it costs almost nothing (if the winner is not the last arm measured, the
   winner is loaded again and fit_dev is inferred once more). The history row
   keeps the final setting (chosen λ, refit rescorer) and its fit_dev, like an
-  ordinary candidate; the arm grid's best stays in the lora decision. The lora arm grid (which lora λ wins) is chosen
+  ordinary candidate; the arm grid's best stays in the tune decision. The tune arm grid (which tune λ wins) is chosen
   on the champion's classifier λ, and the classifier λ once on that winner —
   the two grids are not swept as a product, so the number of picks on fit_dev
-  matches an ordinary candidate's. The lora λ itself (weight interpolation) is
+  matches an ordinary candidate's. The tune λ itself (weight interpolation) is
   not re-chosen after adoption: rebuilding the weights, re-inferring and
   refitting the layers below would all run again. The training cache key
   leaves the champion out — background crops come from the first training's
@@ -451,7 +493,7 @@ planner's input for the same round.
   the tests and serves as the A/B control.
 - **Prompt sections.** Objective → Hard constraints (conditions whose breach
   drops a candidate without evaluation — visual_negatives without an exemplar,
-  turning a detector-state axis off, turning lora and crop_classifier on
+  turning a detector-state axis off, turning tune and crop_classifier on
   together, a folded tiling grid, OFF axes; lines about disabled axes are left
   out. The tried-combinations line below the board states the no-repeat rule) → Rules (general rules only — the tiling
   grid, its cost and how to pick the first grid only when tiling is not
@@ -493,7 +535,7 @@ planner's input for the same round.
   off value per axis and when a value with empty material may be proposed
   again. Below the table come only details the rows point to — the evidence for
   the one-time tiling exception, prescreened values, what each axis does
-  (`AXIS_DOC` — exemplar, alias, rescorer, lora, crop_classifier, minus disabled
+  (`AXIS_DOC` — exemplar, alias, rescorer, tune, crop_classifier, minus disabled
   axes), the negative-source explanation, disabled axes and values, the axis retirement rule, the combos
   tried under the current champion (those under it, and earlier ones that do not
   turn the current champion's axes off) and carried candidates. axis_status,
@@ -535,7 +577,7 @@ PROBE) from the **whole run's** history (`search.axis_retire_after`, default 2;
   - Failure: the held-out gate failed, clearly lost on fit_dev (`fit_dev_lost`,
     `lost_value_prescreen`), equal to the champion (`fit_dev_identical`, and
     `same_setting` with `same_as: champion`), the arm's own verdict
-    (`rescorer_identity`, `lora_gate`, `classifier_gate` — that arm axis only),
+    (`rescorer_identity`, `tune_gate`, `classifier_gate` — that arm axis only),
     the setting did not use the axis (`unused_axes` — the unused axis only; the
     row's other axes take the row's outcome).
   - A combination's outcome goes to every axis it changed. Which one is to
@@ -543,7 +585,7 @@ PROBE) from the **whole run's** history (`search.axis_retire_after`, default 2;
     an axis that wins once comes back.
   - Success (streak back to 0): adopted, or passed the gate but lost.
   - Not counted: **no material** (`no_material` and `empty_axis` — including
-    the classifier and tail fine-tune tripwires; a problem of the value), a
+    the classifier and tune tripwires; a problem of the value), a
     setting equal to a sibling's or an earlier candidate's (`same_as: sibling|tried`),
     outside screen's top K, and unmeasured drops. A candidate that only turns an
     axis off does not try it.
@@ -563,7 +605,7 @@ PROBE) from the **whole run's** history (`search.axis_retire_after`, default 2;
   and the Rules and the re-ask message suggest it before repeating an unused
   axis. The re-ask's board is from the round's start, so the message adds to
   leave out axes already proposed this round. Detector-state axes
-  (crop_classifier, lora) tend to change with upstream changes. Unused and
+  (crop_classifier, tune) tend to change with upstream changes. Unused and
   no-change are left out — they are likely the same after a champion change.
 - **LLM planner only.** The deterministic planner is the A/B control and stays
   as is. Human and carried candidates are not blocked, for the same reason as
@@ -601,7 +643,7 @@ runs/<dataset>/run/
   rounds/round_NNN/    # proposal (+ proposal_reask<k>), settings/<cand>/ materials, screen, eval,
                        # decision, diagnosis (+ diagnosis_key), crop_notes
   rounds/final/        # final champion diagnosis (diagnosis, diagnosis_key, crop_notes) + residual.json
-  lora_cache/          # tail training output (tuned_tail.pt) per training key — reused within the run
+  tune_cache/          # tune training output (tuned.pt delta) per training key — reused within the run
   classifier_cache/    # crop classifier artifact per training key — reused within the run
   report.md            # run report (written at run end, redrawn by acs report)
   report_assets/       # report figures (chart PNGs, photo JPEGs)
@@ -615,7 +657,7 @@ runs/<dataset>/run/
   `same_as` (same_setting rows), `arm_gate` (arm verdict numbers), `invalid`
   (the violated rule of an invalid candidate),
   `lost_values`, `plan`, `delta_reused` / `classifier_reused` (origin of a
-  reused tail or classifier training) and `classifier_lambda` (the arm's best λ,
+  reused tune or classifier training) and `classifier_lambda` (the arm's best λ,
   or the λ an ordinary candidate re-chose, with `classifier_lambda_grid`),
   `source` (carryover or human), `remedy` (deterministic candidates),
   `prescreen` (the subset verdict) and `tiling_f` (tiling candidates' fit_dev
@@ -628,7 +670,7 @@ runs/<dataset>/run/
   stage — fit_train and fit_dev inference with embeddings (`infer_train`,
   `infer_dev`), the discriminator fit (`discriminator`), the α grid (`alpha`) and
   the comparison below (`cmp`). `cmp` is record-only and kept out of `wall_min`.
-  An ordinary candidate refits inside screen, but lora and classifier arms refit
+  An ordinary candidate refits inside screen, but tune and classifier arms refit
   after screen closes (after the arm grid), so their refit time is not in
   `wall_min` and appears only here. In rounds where the champion has a rescorer,
   such a candidate also carries `rescorer_cmp`: micro F(β) on the same fit_dev

@@ -107,14 +107,14 @@ def test_board_costs_measured_and_static():
     assert _brow(p, "exemplar")["min"] == "16 (n=2, max 25)"          # median of 6 and 25 min
     assert _brow(p, "tiling")["min"] == "g3 20 (n=1, max 20)"
     assert "1+g^2 passes per image (champion: 5)" in _brow(p, "tiling")["note"]
-    assert _brow(p, "lora")["min"] == "-"
-    assert "fine-tunes the detector tail before screening" in _brow(p, "lora")["note"]
+    assert _brow(p, "tune")["min"] == "-"
+    assert "fine-tunes the whole detector (backbone, neck, head) before screening" in _brow(p, "tune")["note"]
     assert "slowest" not in _board(p)
 
 
 def test_board_skips_disabled_axes():
-    p = _prompt(_history(), disabled_axes=("lora",))
-    assert not any(l.startswith("lora | ") for l in _board(p).splitlines())
+    p = _prompt(_history(), disabled_axes=("tune",))
+    assert not any(l.startswith("tune | ") for l in _board(p).splitlines())
     assert "Disabled on this dataset (never turn these on" in _board(p)
 
 
@@ -188,7 +188,7 @@ def test_digest_section_replaces_summary_json():
     p = _prompt(_history(), diag)
     digest = p.split("## Diagnosis digest", 1)[1].split("Error detail.", 1)[0]
     # exemplar=base, which the champion already uses, is left out — only what can be proposed now
-    assert "- missed: 5 (train 4, held_out 1) -> exemplar=fn_arm, lora, alias=vlm" in digest
+    assert "- missed: 5 (train 4, held_out 1) -> exemplar=fn_arm, tune, alias=vlm" in digest
     detail = p.split("what the errors look like.\n", 1)[1].split("\n\n## Response")[0]
     assert '"summary"' not in detail and "train | a | 5 |" in detail
 
@@ -326,7 +326,7 @@ def _never(p):
 def test_board_marks_axes_never_tried_in_the_run():
     p = _prompt(_history())
     never = _never(p)
-    for axis in ("text_negatives", "visual_negatives", "rescorer", "lora",
+    for axis in ("text_negatives", "visual_negatives", "rescorer", "tune",
                  "crop_classifier"):
         assert axis in never, axis
     for axis in ("tiling", "exemplar", "alias"):
@@ -342,10 +342,10 @@ def test_board_status_for_disabled_blocked_and_champion_on_axes():
     for e in hist[1:]:                                   # the champion turned the rescorer on
         e["champion"]["axes"] = validate_axes({"exemplar": "base", "rescorer": True})
     p = _prompt(hist, disabled_axes=("crop_classifier",),
-                facts=DatasetFacts(n_classes=2, n_fit_train=3, lora_min_images=20))
+                facts=DatasetFacts(n_classes=2, n_fit_train=3, tune_min_images=20))
     assert not any(l.startswith("crop_classifier | ") for l in _board(p).splitlines())
-    lora = _brow(p, "lora")                               # an axis the data blocks
-    assert lora["status"] == "BLOCKED" and "too few fit_train images" in lora["note"]
+    tune = _brow(p, "tune")                               # an axis the data blocks
+    assert tune["status"] == "BLOCKED" and "too few fit_train images" in tune["note"]
     assert _brow(p, "rescorer")["status"] == "ON"         # an axis the champion has on
     assert _brow(p, "text_negatives")["status"] == "OPEN"
 
@@ -550,7 +550,7 @@ def test_every_skip_code_has_an_english_reason():
     """Every skip code the ledger knows has an English reason — so a new code does not leak as str(code)."""
     from agentic_configuration_search.planner.ledger import _BLOCKED, _OUTCOME
     from agentic_configuration_search.planner.llm import _REASON
-    arm = {"lora_gate", "classifier_gate"}
+    arm = {"tune_gate", "classifier_gate"}
     assert set(_BLOCKED) | set(_OUTCOME) <= set(_REASON) | arm
 
 
@@ -568,8 +568,8 @@ def test_reason_details_follow_structured_fields():
     passed = {"skipped": "fit_dev_lost", "prescreen": {"passed": True, "n_images": 20,
                                                       "of": 80}}
     assert "prescreen" not in _reason(passed)   # once passed, the full fit_dev decided
-    assert _reason({"skipped": "lora_gate", "arm_gate": {"tripwire": True}}) == \
-        "tail fine-tune not trained: too few fit_train images"
+    assert _reason({"skipped": "tune_gate", "arm_gate": {"tripwire": True}}) == \
+        "tune not trained: too few fit_train images"
     assert _reason({"skipped": "error", "note": "a message without an exception type"}) == \
         "it failed with a runtime error"
 
@@ -584,13 +584,13 @@ def test_board_states_how_to_turn_an_axis_off():
 
 
 def test_never_tried_skips_axes_that_cannot_be_proposed_alone():
-    """A lora the data blocks and visual_negatives under a champion without exemplars are not recommended as untried."""
+    """A tune the data blocks and visual_negatives under a champion without exemplars are not recommended as untried."""
     from agentic_configuration_search.planner.axes import DatasetFacts
     hist = [_round(0, 0, [], f=0.7), _round(1, 0, [], f=0.7)]
-    p = _prompt(hist, facts=DatasetFacts(n_classes=2, n_fit_train=3, lora_min_images=20))
-    assert _brow(p, "lora")["run"] == "not tried"
+    p = _prompt(hist, facts=DatasetFacts(n_classes=2, n_fit_train=3, tune_min_images=20))
+    assert _brow(p, "tune")["run"] == "not tried"
     assert _brow(p, "visual_negatives")["run"] == "not tried"
-    assert _brow(p, "lora")["note"] == "too few fit_train images to train"   # no cost note
+    assert _brow(p, "tune")["note"] == "too few fit_train images to train"   # no cost note
     assert "never tried in this run" in _brow(p, "alias")["run"]
 
 
@@ -598,9 +598,9 @@ def test_board_keep_on_probe_and_off_rows():
     from agentic_configuration_search.planner.axes import DatasetFacts
     hist = _history()
     for e in hist[1:]:
-        e["champion"]["axes"] = validate_axes({"exemplar": "base", "lora": True})
+        e["champion"]["axes"] = validate_axes({"exemplar": "base", "tune": True})
     p = _prompt(hist)
-    assert _brow(p, "lora")["status"] == "ON" and _brow(p, "lora")["propose"] == "keep on"
+    assert _brow(p, "tune")["status"] == "ON" and _brow(p, "tune")["propose"] == "keep on"
     one = _prompt(_history(), facts=DatasetFacts(n_classes=1))
     assert "gt_crop" not in _brow(one, "text_negatives")["propose"]       # a single class
 
@@ -649,7 +649,7 @@ def test_champion_block_pluralizes_detector_passes():
 def test_board_writes_values_as_json():
     """Boolean values as true, like the response JSON — the same notation as the champion line."""
     hist = [_round(0, 0, [], f=0.7), _round(1, 0, [], f=0.7)]
-    assert _brow(_prompt(hist), "lora")["propose"] == "true"
+    assert _brow(_prompt(hist), "tune")["propose"] == "true"
 
 
 def test_glossary_covers_carryover_and_lost_value_rows():
@@ -747,11 +747,11 @@ def test_board_champion_column_uses_json_values_and_skips_empty_sources():
     """Booleans as true in the champion column; values whose material came out empty leave propose."""
     hist = _history()
     hist[3]["candidates"] += [
-        _row("l", champ={"exemplar": "base"}, lora=True, ub=-0.01, skipped="fit_dev_lost"),
+        _row("l", champ={"exemplar": "base"}, tune=True, ub=-0.01, skipped="fit_dev_lost"),
         {**_row("tn", champ={"exemplar": "base"}, text_negatives="gt_crop",
                 skipped="no_material"), "empty_axis": "text_negatives"}]
     p = _prompt(hist)
-    assert _brow(p, "lora")["champion"].startswith("true ")
+    assert _brow(p, "tune")["champion"].startswith("true ")
     assert "gt_crop" not in _brow(p, "text_negatives")["propose"]
 
 
@@ -786,7 +786,7 @@ def test_board_explains_what_each_axis_does():
 
     line = _axis_doc_line(axis_values())
     for token in ("alias", "vlm", "exemplar", "fn_arm", "rescorer", "crop_classifier",
-                  "lora"):
+                  "tune"):
         assert token in line, token
     assert "rescorer" not in _axis_doc_line(axis_values(), disabled=("rescorer",))
 

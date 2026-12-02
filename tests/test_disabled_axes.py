@@ -1,5 +1,5 @@
 """search.disabled_axes — **blocks proposals** on axes that cannot be wired in a given
-setup (e.g. lora, crop_classifier), rather than failing at run time. Pins all three
+setup (e.g. tune, crop_classifier), rather than failing at run time. Pins all three
 planner surfaces (sanitize, deterministic, LLM prompt) and Loop validation."""
 
 import pytest
@@ -9,7 +9,7 @@ from agentic_configuration_search.planner import deterministic
 from agentic_configuration_search.planner.axes import BASELINE, sanitize_candidates, uses_disabled_axes
 from agentic_configuration_search.planner.llm import LLMPlanner
 
-DISABLED = ("lora", "crop_classifier")
+DISABLED = ("tune", "crop_classifier")
 
 
 def _diag(kind_counts: dict):
@@ -18,24 +18,24 @@ def _diag(kind_counts: dict):
 
 def test_uses_disabled_axes_only_flags_non_baseline():
     assert not uses_disabled_axes(dict(BASELINE), DISABLED)
-    assert uses_disabled_axes({**BASELINE, "lora": True}, DISABLED)
+    assert uses_disabled_axes({**BASELINE, "tune": True}, DISABLED)
     assert not uses_disabled_axes({**BASELINE, "alias": True}, DISABLED)
 
 
 def test_sanitize_drops_disabled_axis_candidates():
-    raw = [{"id": "a", "axes": {"lora": True}, "rationale": ""},
+    raw = [{"id": "a", "axes": {"tune": True}, "rationale": ""},
            {"id": "b", "axes": {"alias": "vlm"}, "rationale": ""}]
     out = sanitize_candidates(raw, max_candidates=5, disabled_axes=DISABLED)
     assert [c["id"] for c in out] == ["b"]
 
 
 def test_deterministic_skips_disabled_remedies():
-    # remedies for missed go exemplar→alias→lora — a disabled lora drops out of proposals
+    # remedies for missed go exemplar→alias→tune — a disabled tune drops out of proposals
     prop = deterministic.propose([], _diag({"missed": 5}), max_candidates=10,
                                  disabled_axes=DISABLED)
     axes_on = {k for c in prop["candidates"] for k, v in c["axes"].items()
                if v != BASELINE[k]}
-    assert "lora" not in axes_on and "crop_classifier" not in axes_on
+    assert "tune" not in axes_on and "crop_classifier" not in axes_on
     assert prop["candidates"]                      # other remedies survive
 
 
@@ -54,7 +54,7 @@ def test_llm_prompt_omits_disabled_axes(tmp_path):
 
     def chat(messages, **kw):
         seen["prompt"] = messages[1]["content"]
-        return {"candidates": [{"id": "x", "axes": {"lora": True},
+        return {"candidates": [{"id": "x", "axes": {"tune": True},
                                 "rationale": "r"},
                                {"id": "y", "axes": {"alias": "vlm"},
                                 "rationale": "r"}], "stop": False}
@@ -62,9 +62,9 @@ def test_llm_prompt_omits_disabled_axes(tmp_path):
     planner = LLMPlanner(chat=chat, artifact_dir=tmp_path,
                          disabled_axes=DISABLED)
     prop = planner.propose([], _diag({"missed": 1}))
-    assert "- lora:" not in seen["prompt"]
+    assert "- tune:" not in seen["prompt"]
     assert "- crop_classifier:" not in seen["prompt"]
-    assert "never turn these on" in seen["prompt"] and "lora" in seen["prompt"]
+    assert "never turn these on" in seen["prompt"] and "tune" in seen["prompt"]
     # LLM candidates that turn on a disabled axis are dropped by sanitize
     assert [c["id"] for c in prop["candidates"]] == ["y"]
 

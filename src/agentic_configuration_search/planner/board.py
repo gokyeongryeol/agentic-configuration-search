@@ -33,11 +33,11 @@ from .ledger import label as value_label
 
 # cost of an axis not observed yet — minutes differ per dataset, so only the facts
 STATIC_COST = {
-    "lora": "fine-tunes the detector tail before screening",
+    "tune": "fine-tunes the whole detector (backbone, neck, head) before screening",
     "crop_classifier": "trains a crop classifier once per run, then screens blend weights",
     "rescorer": "re-infers fit_train and fit_dev to refit the rescorer",
 }
-DETECTOR_STATE = ("lora", "crop_classifier")
+DETECTOR_STATE = ("tune", "crop_classifier")
 # negative axis values = the mining source
 SOURCE_DOC = {"fp_crop": "fp_crop = false detections of the class",
               "gt_crop": "gt_crop = other classes' ground truth (look-alike classes)",
@@ -211,12 +211,12 @@ def board_lines(history: list[dict], values: dict, status, *, disabled=(),
         if axis == "visual_negatives" and champ.get("exemplar", "none") == "none":
             note.append("needs exemplar: set an exemplar value in the same candidate "
                         "(allowed while exemplar is OFF unless visual_negatives is OFF too)")
-        lora_blocked = axis == "lora" and facts is not None and facts.lora_block()
-        if lora_blocked:
+        tune_blocked = axis == "tune" and facts is not None and facts.tune_block()
+        if tune_blocked:
             note.append("too few fit_train images to train")
         if st and st.status == "off":
             note.append("only together with an axis that is not OFF")
-        if axis in STATIC_COST and axis not in costs and not lora_blocked:
+        if axis in STATIC_COST and axis not in costs and not tune_blocked:
             note.append(STATIC_COST[axis])
         run = st.record() if st else "-"
         if alone_blocked and NEVER_TRIED in run:
@@ -269,7 +269,7 @@ AXIS_DOC = {
     "alias": ('alias = one extra text phrase per class, mined from captions of '
               'ground-truth crops ("vlm" = a vision LLM looks at the crops and names them)'),
     "rescorer": "rescorer = per-class score recalibration learned on fit_train",
-    "lora": "lora = fine-tunes the detector itself",
+    "tune": "tune = fine-tunes the detector itself",
     "crop_classifier": "crop_classifier = re-classifies detected boxes with a trained crop "
                        "classifier",
 }

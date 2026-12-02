@@ -14,7 +14,7 @@ Rules (per axis, function axes — count axes fold into their function axis):
   - Failure: held-out gate failed, clearly lost on fit_dev (fit_dev_lost ·
     lost_value_prescreen), equal to the champion (fit_dev_identical, and
     same_setting when it matched the champion), the arm's own verdict
-    (rescorer_identity · lora_gate · classifier_gate — that arm axis only), the
+    (rescorer_identity · tune_gate · classifier_gate — that arm axis only), the
     setting did not use the axis (unused_axes — the unused axis only; the row's
     other axes take the row's outcome).
   - A combination's outcome goes to every axis it changed (which one is to blame
@@ -22,7 +22,7 @@ Rules (per axis, function axes — count axes fold into their function axis):
     that wins once comes back).
   - Success: adopted, or passed the gate but lost to a better candidate.
   - Not counted: no material (no_material · empty_axis — including the
-    classifier and lora tripwires; a problem of the value, not the axis), a
+    classifier and tune tripwires; a problem of the value, not the axis), a
     setting equal to a sibling's or an earlier candidate's (same_setting),
     outside screen's top K, and drops that were never measured (hygiene, combo
     dedup). A candidate that only turns an axis off does not try it.
@@ -59,16 +59,16 @@ from .ledger import K_PARENT, _merged_rows
 # outcomes counted as a failure of the axis (axis_unused is counted separately, on the unused axis only)
 _FAIL = {"fit_dev_lost": "fit_dev lost", "lost_value_prescreen": "fit_dev lost",
          "fit_dev_identical": "no change", "same_setting": "no change",
-         "rescorer_identity": "no change", "lora_gate": "arm gate",
+         "rescorer_identity": "no change", "tune_gate": "arm gate",
          "classifier_gate": "arm gate"}
 # rows dropped without being measured — not counted as trying the axis either
 # (hygiene, combo dedup, not wirable). error is a runtime failure, so nothing was measured
 UNMEASURED = {"combo_tried", "no_change", "champion_combo", "axis_disabled",
               "axis_retired", "tiling_blocked", "error", "max_candidates",
               "invalid_axes", "duplicate_axes", "carried_duplicate", "missing_hook",
-              "lora_deps", "adapt_ctl", "detector_state_off", "compound_server_state"}
+              "tune_deps", "adapt_ctl", "detector_state_off", "compound_server_state"}
 # the arm's own verdict — a failure of that arm axis (not of other axes changed with it)
-_ARM_SKIP = {"rescorer_identity": "rescorer", "lora_gate": "lora",
+_ARM_SKIP = {"rescorer_identity": "rescorer", "tune_gate": "tune",
              "classifier_gate": "crop_classifier"}
 _HELD_OUT_FAIL = "held-out fail"
 NEVER_TRIED = "never tried in this run"   # the Rules' untried rule and the axis board point to this text
@@ -120,7 +120,7 @@ class AxisState:
             # recent failed rounds right after the failure record — not read as the empty-material rounds
             rec[-1] += f" (last failed in R{', R'.join(map(str, self.fail_rounds[-4:]))})"
         # an empty source value and an arm that skipped training for too little data
-        # (lora and classifier tripwires — the value is True) mean different things,
+        # (tune and classifier tripwires — the value is True) mean different things,
         # so they are written apart
         skipped = sum(v is True for v in self.no_material)
         empty = list(dict.fromkeys(v for v in self.no_material if v is not True))
@@ -159,7 +159,7 @@ def _outcome(c: dict, changed: set[str], evaluated: dict) -> dict[str, str | Non
 
     Unused axes (unused_axes) count as unused whatever the row's outcome (the
     held-out result of a relabelled candidate is not that axis's). Arm verdicts
-    (rescorer_identity · lora_gate · classifier_gate) go to that arm axis only."""
+    (rescorer_identity · tune_gate · classifier_gate) go to that arm axis only."""
     skip = c.get("skipped")
     unused = {a for a in (c.get("unused_axes") or ()) if a in changed}
     out = {a: _UNUSED for a in unused}
@@ -229,7 +229,7 @@ def axis_status(history: list[dict], retire_after: int | None) -> AxisStatus:
                 if a in st.axes:
                     st.axes[a].tried += 1
                     st.axes[a].last_tried = e["round"]
-            # empty or short material (including the classifier and lora tripwires) — a problem of the value
+            # empty or short material (including the classifier and tune tripwires) — a problem of the value
             empty = c.get("empty_axis")
             if skip == "no_material" or empty:
                 # only values of axes the candidate changed — re-mining an inherited

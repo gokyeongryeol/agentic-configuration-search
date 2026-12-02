@@ -1,4 +1,4 @@
-"""fit_train subset — an image cap on the training material (lora, rescorer, crop classifier).
+"""fit_train subset — an image cap on the training material (tune, rescorer, crop classifier).
 
 The larger fit_train is, the longer all three trainings take. When fit_train is
 larger than `subsample.max_images`, the DINOv3 embeddings of GT objects are

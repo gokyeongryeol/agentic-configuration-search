@@ -35,7 +35,7 @@ AXES: dict[str, tuple] = {
     "visual_negatives": (False, "fp_crop", "gt_crop", "background"),
     "tiling": (False, *TILING_GRIDS),         # grid g (see TILING_GRIDS above)
     "rescorer": (False, True),                # α_c grid (fit_train/fit_dev)
-    "lora": (False, True),                    # YOLOE tail fine-tune + λ arms (name kept)
+    "tune": (False, True),                    # YOLOE full fine-tune + λ arms
     "crop_classifier": (False, True),         # re-classify / blend detections (fixes class_confusion, suppresses background FPs)
     # --- count axes (grid 1·2·4; only exemplar_base_k up to 8 to see whether it hits the cap) ---
     # None = the config's default quota (MineCfg's *_per_class) and the safe
@@ -52,7 +52,7 @@ NEGATIVE_AXES = ("text_negatives", "visual_negatives")
 
 BASELINE: dict = {"exemplar": "none", "alias": False, "text_negatives": False,
                   "visual_negatives": False, "tiling": False, "rescorer": False,
-                  "lora": False, "crop_classifier": False,
+                  "tune": False, "crop_classifier": False,
                   "exemplar_base_k": None, "exemplar_fn_k": None,
                   "visual_negative_k": None, "text_negative_k": None}
 
@@ -69,16 +69,16 @@ class DatasetFacts:
     """
     n_classes: int | None = None
     n_fit_train: int | None = None        # number of fit_train images
-    lora_min_images: int | None = None    # config lora.min_images
+    tune_min_images: int | None = None    # config tune.min_images
 
-    def lora_block(self) -> str | None:
-        """The reason, if lora (tail fine-tune) training is certain to be skipped by its tripwire."""
-        if self.n_fit_train is None or self.lora_min_images is None:
+    def tune_block(self) -> str | None:
+        """The reason, if tune (fine-tune) training is certain to be skipped by its tripwire."""
+        if self.n_fit_train is None or self.tune_min_images is None:
             return None
-        if self.n_fit_train >= self.lora_min_images:
+        if self.n_fit_train >= self.tune_min_images:
             return None
-        return (f"fit_train {self.n_fit_train} images < lora.min_images "
-                f"{self.lora_min_images} — training would be skipped, same as current")
+        return (f"fit_train {self.n_fit_train} images < tune.min_images "
+                f"{self.tune_min_images} — training would be skipped, same as current")
 
 
 def axis_values(facts: DatasetFacts | None = None) -> dict[str, tuple]:
@@ -86,7 +86,7 @@ def axis_values(facts: DatasetFacts | None = None) -> dict[str, tuple]:
     planner prompt carries.
 
     Leaves out the values validate_axes blocks with facts — gt_crop on a single
-    class, lora whose training would be skipped. Without facts this is AXES
+    class, tune whose training would be skipped. Without facts this is AXES
     unchanged."""
     out = dict(AXES)
     if facts is None:
@@ -94,8 +94,8 @@ def axis_values(facts: DatasetFacts | None = None) -> dict[str, tuple]:
     if facts.n_classes == 1:
         for axis in NEGATIVE_AXES:
             out[axis] = tuple(v for v in AXES[axis] if v != "gt_crop")
-    if facts.lora_block():
-        out["lora"] = (False,)
+    if facts.tune_block():
+        out["tune"] = (False,)
     return out
 
 
@@ -155,12 +155,12 @@ def validate_axes(axes: dict, *, facts: DatasetFacts | None = None) -> dict:
                             "classes (sourced from other classes' GT) — on a "
                             "single-class dataset use fp_crop or background",
                             f"{axis}=gt_crop needs two or more classes")
-    # lora (tail fine-tune) is rejected without training if fit_train has fewer
-    # than lora.min_images images — the outcome follows from the data, so block it
+    # tune (fine-tune) is rejected without training if fit_train has fewer
+    # than tune.min_images images — the outcome follows from the data, so block it
     # before it uses a candidate slot
-    if full["lora"] and (why := facts.lora_block()):
-        raise AxesError(f"axes.lora=True: {why}",
-                        "lora cannot train: too few fit_train images")
+    if full["tune"] and (why := facts.tune_block()):
+        raise AxesError(f"axes.tune=True: {why}",
+                        "tune cannot train: too few fit_train images")
     return full
 
 

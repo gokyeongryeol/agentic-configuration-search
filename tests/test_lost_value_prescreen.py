@@ -158,25 +158,25 @@ def test_server_state_and_rescorer_values_are_not_prescreened():
     comparison are not prescreened."""
     hist = [_round(0, 0, []),
             _round(1, 0, [_cand("r", ub=-0.01, rescorer=True),
-                          _cand("l", ub=-0.01, lora=True),
+                          _cand("l", ub=-0.01, tune=True),
                           _cand("c", ub=-0.01, crop_classifier=True)])]
     led = _ledger(hist)
     assert all(led[k].clearly_lost and not led[k].prescreened
-               for k in ("rescorer=True", "lora=True", "crop_classifier=True"))
+               for k in ("rescorer=True", "tune=True", "crop_classifier=True"))
 
 
 def test_ledger_counts_outcomes_minutes_and_merges_arm_rows():
-    """The lora and classifier arms leave a screen row and a gate rejection row
+    """The tune and classifier arms leave a screen row and a gate rejection row
     with the same id — counted once."""
     hist = [_round(0, 0, []),
-            _round(1, 0, [_cand("l", lora=True, wall=18.0),
-                          _cand("l", lora=True, skipped="lora_gate", wall=18.0),
+            _round(1, 0, [_cand("l", tune=True, wall=18.0),
+                          _cand("l", tune=True, skipped="tune_gate", wall=18.0),
                           _cand("u", tiling=2, skipped="axis_unused", wall=3.0),
                           _cand("u2", tiling=2, exemplar_base_k=None, skipped="axis_unused",
                                 wall=2.0, alias="vlm")])]
     led = _ledger(hist)
-    assert led["lora=True"].tries == 1 and led["lora=True"].status == "arm_gate"
-    assert led["lora=True"].minutes == pytest.approx(18.0)
+    assert led["tune=True"].tries == 1 and led["tune=True"].status == "arm_gate"
+    assert led["tune=True"].minutes == pytest.approx(18.0)
     assert led["tiling=2"].tries == 2 and led["tiling=2"].single == 1
     assert led["tiling=2"].minutes == pytest.approx(5.0)
 

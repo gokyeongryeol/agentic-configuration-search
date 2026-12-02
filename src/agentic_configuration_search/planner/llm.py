@@ -443,7 +443,7 @@ def _retire_line(status) -> str:
     return (f"An axis turns OFF after {status.retire_after} rounds in a row where it was "
             "measured and never won (each round counts once per axis: held-out gate "
             "failed, clearly lost or identical on fit_dev, served the champion's setting, "
-            "unused by the screened setting, or its own arm gate — lora, crop_classifier, "
+            "unused by the screened setting, or its own arm gate — tune, crop_classifier, "
             "rescorer — failed; empty material (including an arm not trained for lack of "
             "data) and a setting equal to a sibling's or an earlier candidate's do not "
             "count). When the champion changes, OFF axes reopen as PROBE.")
@@ -455,7 +455,7 @@ def _constraint_lines(disabled, status, champion: dict | None = None) -> list[st
     circumstances are on the axis board (planner.board)."""
     # values that are blocked themselves (gt_crop on a single class etc.) are already
     # left out of the board's propose column
-    state = [a for a in ("lora", "crop_classifier") if a not in disabled]
+    state = [a for a in ("tune", "crop_classifier") if a not in disabled]
     no_ex = (champion or {}).get("exemplar", "none") == "none"
     lines = [('- visual_negatives needs exemplar != "none": set an exemplar value in the '
               'same candidate (allowed while exemplar is OFF unless visual_negatives is OFF '
@@ -464,7 +464,7 @@ def _constraint_lines(disabled, status, champion: dict | None = None) -> list[st
              (f"- Once {' or '.join(state)} is on in the champion, keep it on (detector "
               "state; turning one off is dropped as skipped=\"detector_state_off\").")
              if state else None,
-             ("- Do not turn lora and crop_classifier on together in one candidate "
+             ("- Do not turn tune and crop_classifier on together in one candidate "
               "(skipped=\"compound_server_state\"); add one at a time.")
              if len(state) == 2 else None,
              "- A tiling grid folded under the current champion (see the Axis board) is "
@@ -567,9 +567,9 @@ _REASON = {
     "max_candidates": "over the candidate limit",
     "invalid_axes": "the axes break the value lists or Hard constraints",
     "detector_state_off": "it turns off a detector-state axis of the champion",
-    "compound_server_state": "it turns lora and crop_classifier on together",
+    "compound_server_state": "it turns tune and crop_classifier on together",
     "missing_hook": "this axis is not wired in this run",
-    "lora_deps": "the tail fine-tune is not wired in this run",
+    "tune_deps": "the detector fine-tune is not wired in this run",
     "adapt_ctl": "the crop classifier is not wired in this run",
     "no_material": "the mined material came out empty",
     "lost_value_prescreen": "it contains a clearly-lost value and lost again on the "
@@ -588,11 +588,11 @@ def _reason(c: dict) -> str:
     it (arm verdict, prescreen, the empty axis, the exception type)."""
     skip = c.get("skipped")
     gate = c.get("arm_gate") or {}
-    if skip in ("lora_gate", "classifier_gate"):
-        arm = "tail fine-tune" if skip == "lora_gate" else "crop classifier"
+    if skip in ("tune_gate", "classifier_gate"):
+        arm = "tune" if skip == "tune_gate" else "crop classifier"
         if gate.get("tripwire"):
             return (f"{arm} not trained: " + ("too few fit_train images"
-                    if skip == "lora_gate" else "too few training or background crops"))
+                    if skip == "tune_gate" else "too few training or background crops"))
         out = f"{arm} arm gate failed"
         if gate.get("delta") is not None and gate.get("margin") is not None:
             out += (f": best fit_dev delta {gate['delta']:+.4f} <= margin "
@@ -1116,7 +1116,7 @@ class LLMPlanner:
         self.disabled_values = {k: tuple(v) for k, v in
                                 (disabled_values or {}).items() if v}
         # Values whose outcome the data already decides (gt_crop on a single class,
-        # lora whose training would be skipped) are left out of the prompt and
+        # tune whose training would be skipped) are left out of the prompt and
         # filtered from the response — None means the full value space
         self.facts = facts
         # The budget card (rounds left and stop counters — counted by the runner)

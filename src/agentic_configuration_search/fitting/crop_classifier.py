@@ -174,7 +174,7 @@ def train_key(*, fit_train: Split, ontology: Ontology, max_steps: int | None = N
     absorb the drift (loop.adapt_round). fit_train and the ontology do not
     change within a run, so the key is effectively one per run — it guards
     against reusing a run directory with another dataset."""
-    from .tail import split_identity
+    from .tune import split_identity
     worker = {"model": MODEL_NAME, "lora_r": LORA_R, "lora_alpha": LORA_ALPHA,
               "lora_target": LORA_TARGET_NAME, "image_size": IMAGE_SIZE,
               # training scheme — every crop, run to a fixed length (no validation split, no early stop)

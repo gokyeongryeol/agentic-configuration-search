@@ -5,8 +5,8 @@ Diagnosis is computed at the **start** of each round from the current
 champion — equivalent to "end-of-round diagnosis feeds the next propose", and
 it keeps resume simple.
 
-rescorer candidates are wired by loop.rescore, lora candidates (YOLOE tail
-fine-tune) by loop.tail_round, crop classifier candidates by loop.adapt_round.
+rescorer candidates are wired by loop.rescore, tune candidates (YOLOE full
+fine-tune) by loop.tune_round, crop classifier candidates by loop.adapt_round.
 The latter two are **detector-state candidates**: they swap the
 in-process detector client's weights (weights_ctl) or reclassification
 artifact (adapt_ctl), so they run only when `detector_hooks` is injected;
@@ -41,7 +41,7 @@ from ..eval.runner import chosen_groups, infer_for_groups, setting_records
 from ..eval.screen import fit_dev_gap, screen_candidate
 from ..fitting import subsample
 from ..fitting.materials import Materials
-from ..fitting.tail import split_identity
+from ..fitting.tune import split_identity
 from ..infer import gateway
 from ..planner import deterministic
 from ..planner.axis_status import axis_status
@@ -51,7 +51,7 @@ from ..planner.axes import (AXES, BASELINE, DatasetFacts, effective_disabled,
                             sanitize_candidates)
 from ..planner.llm import CONTEXT_MARGIN, OUTPUT_MAX_TOKENS, LLMPlanner
 from ..planner.ledger import champion_requests, lost_values, variant_of
-from . import adapt_round, rescore, tail_round
+from . import adapt_round, rescore, tune_round
 from .materialize import materialize
 
 log = logging.getLogger(__name__)
@@ -62,8 +62,8 @@ DIAG_FILES = ("diagnosis_train.json", "diagnosis_test.json")
 DIAG_KEY = "diagnosis_key.json"       # fingerprint of the diagnosis inputs — the next round reuses it if equal
 FINAL_DIR = "final"                   # the final champion's diagnosis at the end of the run — rounds/final/
 RESIDUAL = "residual.json"            # structure of residual misses (report only, diagnose.residual)
-# run-level lora training cache (loop.tail_round._train_or_reuse) — never deleted while the run is alive
-LORA_CACHE = "lora_cache"
+# run-level tune training cache (loop.tune_round._train_or_reuse) — never deleted while the run is alive
+TUNE_CACHE = "tune_cache"
 # run-level crop classifier training cache (loop.adapt_round._train_or_reuse)
 CLASSIFIER_CACHE = "classifier_cache"
 
@@ -161,7 +161,7 @@ class Loop:
         self.iou = cfg.detector.iou_threshold
         # detector_hooks: {"weights_ctl": fn(weights|None), "adapt_ctl": fn(root|None),
         #             "repo_root": Path, "base_weights": Path}
-        #   — without it, lora/crop_classifier candidates are skipped
+        #   — without it, tune/crop_classifier candidates are skipped
         # controls that change the detector state empty the pass cache — the
         # same input becomes a different inference
         self.detector_hooks = (_invalidating_hooks(detector_hooks) if detector_hooks
@@ -172,7 +172,7 @@ class Loop:
         self._adapt_path = None
         self._adapt_lambda = None
         gateway.set_classifier_blend(None)
-        # loaded tail weights (None = base) — unknown until the first swap; only
+        # loaded tune weights (None = base) — unknown until the first swap; only
         # _weights_ctl changes them
         self._weights_path = None
         self._weights_synced = False
@@ -303,7 +303,7 @@ class Loop:
         drift with noise on the same fit_dev. The chosen λ stays in
         entry["_adapt_lambda"] for the rescorer refit, holdout, served
         fingerprint and adoption. Called for ordinary candidates (after screen)
-        and lora candidates (on the winning arm). The lora candidate's own λ
+        and tune candidates (on the winning arm). The tune candidate's own λ
         (weight interpolation) is not re-chosen after adoption (docs/design.md —
         weight rebuild, re-inference and downstream refits would all run again)."""
         cc = self.cfg.crop_classifier
@@ -335,7 +335,7 @@ class Loop:
         """If fit_train is larger than subsample.max_images, swap the training
         material for a subset.
 
-        Only ds.fit_train changes — what lora, the rescorer discriminator and
+        Only ds.fit_train changes — what tune, the rescorer discriminator and
         the crop classifier read. train (mining), fit_dev (verdicts) and holdout
         (adoption) stay as they are. The picked images are recorded in the run
         directory and resume reads them back (key = fit_train fingerprint,
@@ -407,8 +407,8 @@ class Loop:
         already loaded.
 
         The hook empties the pass cache on every call (_invalidating_hooks). A
-        lora candidate starts on the champion state (_serve_champion) and then
-        run_tail_candidate asks for the same weights again as its baseline —
+        tune candidate starts on the champion state (_serve_champion) and then
+        run_tune_candidate asks for the same weights again as its baseline —
         that would throw away the cache filled on the champion state before the
         baseline screen. Arm descriptors are written fresh per candidate
         directory, so one path never holds different contents. At first and
@@ -868,7 +868,7 @@ class Loop:
         """Facts that let sanitization block candidates whose outcome the data already decides."""
         return DatasetFacts(n_classes=len(self.cat_ids),
                             n_fit_train=len(self.ds.fit_train.images),
-                            lora_min_images=self.cfg.lora.min_images)
+                            tune_min_images=self.cfg.tune.min_images)
 
     def _guard_material(self, c: dict, materials, skipped: list) -> bool:
         """If materials are empty, record in skipped and return True — the caller drops the candidate."""
@@ -1411,9 +1411,9 @@ class Loop:
         if winner:
             w_axes, _ = _winner_axes(winner)     # defensive rescorer label reconciliation
             # downstream inheritance: a classifier-arm winner keeps its own artifact;
-            # any other winner (lora included) inherits the champion's as-is.
+            # any other winner (tune included) inherits the champion's as-is.
             adapt_root = winner.get("_adapt_root", champion.get("adapt_root"))
-            # the blend λ — a classifier arm keeps its own λ, ordinary and lora
+            # the blend λ — a classifier arm keeps its own λ, ordinary and tune
             # candidates the λ they re-chose (_choose_lambda), otherwise the champion's
             adapt_lambda = (winner.get("_adapt_lambda", champion.get("adapt_lambda"))
                             if adapt_root else None)
@@ -1444,7 +1444,7 @@ class Loop:
             decision["micro_f_beta"] = winner["eval"]["micro_f_beta"]
         # Bring the detector to the final champion's state. Detector-state
         # candidates swap it in turn, so the last candidate's state is not
-        # necessarily the winner's — a lora winner may have been unloaded before
+        # necessarily the winner's — a tune winner may have been unloaded before
         # the classifier candidates.
         self._serve_champion(champion, acc)
         _write(rd / "decision.json", decision)
@@ -1481,7 +1481,7 @@ class Loop:
                     beta=self.cfg.beta)
 
     def _arm_skip(self, row: dict) -> bool:
-        """The pre-holdout fit_dev verdict for the lora and classifier arms — the
+        """The pre-holdout fit_dev verdict for the tune and classifier arms — the
         same rule as plain candidates (_holdout_pick). The arm's own fit_dev
         margin gate (arm vs the same candidate's base setting, point estimate)
         asks "did training gain anything"; this asks whether the final setting,
@@ -1505,11 +1505,11 @@ class Loop:
         fit_dev verdict (_arm_skip) drops it. If the round continues with a
         re-ask, the next attempt's ordinary candidates would be measured on a
         non-champion state — and a winner would then be served (inheriting the
-        champion state) differently from how it was measured. A lora arm
-        restores only the weights (tail_round), so this is needed before lora
+        champion state) differently from how it was measured. A tune arm
+        restores only the weights (tune_round), so this is needed before tune
         candidates too, so they are not measured on a leftover classifier arm —
         hence it runs at the start of every attempt. It also runs at the start
-        of every lora and classifier candidate, so the next candidate's
+        of every tune and classifier candidate, so the next candidate's
         materials are not mined with an earlier candidate's adopted arm still
         loaded. Nothing happens when the detector is already in the champion
         state. Also used for the end-of-round restore.
@@ -1540,7 +1540,7 @@ class Loop:
 
         skipped = acc.skipped
         skipped.extend(proposal.get("dropped", []))   # include combo_tried records
-        wired, lora_cands, classifier_cands = [], [], []
+        wired, tune_cands, classifier_cands = [], [], []
         n_filtered = len(skipped)                     # up to here: filter drops, not wiring
         champ_axes = champion.get("axes") or {}
         for c in proposal["candidates"]:
@@ -1552,7 +1552,7 @@ class Loop:
                 continue
             route = _route_detector_state(c["axes"], champ_axes)
             if route == "off":
-                off = [k for k in ("lora", "crop_classifier")
+                off = [k for k in ("tune", "crop_classifier")
                        if champ_axes.get(k) and not c["axes"].get(k)]
                 skipped.append({**c, "skipped": "detector_state_off",
                                 "note": f"{off}: the champion's detector-state axes cannot "
@@ -1560,16 +1560,16 @@ class Loop:
                                         "while measuring) — keep them on"})
             elif route == "compound":
                 skipped.append({**c, "skipped": "compound_server_state",
-                                "note": "turning on both lora and crop_classifier relative to "
+                                "note": "turning on both tune and crop_classifier relative to "
                                         "champion is unsupported (gain cannot be attributed) — "
                                         "split it into single increments"})
-            elif route == "lora":
+            elif route == "tune":
                 if self.detector_hooks is None:
-                    skipped.append({**c, "skipped": "lora_deps",
+                    skipped.append({**c, "skipped": "tune_deps",
                                     "note": "weights_ctl/base_weights not injected — "
                                             "needs GPU wiring (detector_hooks)"})
                 else:
-                    lora_cands.append(c)
+                    tune_cands.append(c)
             elif route == "classifier":
                 if self.detector_hooks is None or not self.detector_hooks.get("adapt_ctl"):
                     skipped.append({**c, "skipped": "adapt_ctl",
@@ -1584,9 +1584,9 @@ class Loop:
                         len(skipped) - n_filtered,
                         [c["id"] for c in skipped[n_filtered:]])
 
-        if not wired and not lora_cands and not classifier_cands:
+        if not wired and not tune_cands and not classifier_cands:
             return
-        acc.n_runnable += len(wired) + len(lora_cands) + len(classifier_cands)
+        acc.n_runnable += len(wired) + len(tune_cands) + len(classifier_cands)
 
         self._serve_champion(champion, acc)
         screened = []
@@ -1613,26 +1613,26 @@ class Loop:
             c["_wall"]["holdout"] = time.monotonic() - t0
             evaluated.append({**c, "eval": ev, "gate": _gate(ev)})
 
-        # --- lora candidates — they swap the client's weights, so always last ---
+        # --- tune candidates — they swap the client's weights, so always last ---
         # Evaluate with the champion's classifier left loaded — a crop -> class
         # function is not tied to the detector's score distribution, and removing
-        # it would make lora fight carrying a handicap equal to its gain.
+        # it would make tune fight carrying a handicap equal to its gain.
         # served_* is what the detector has loaded right now (updated per candidate).
         served_w, served_a, served_l = acc.served_w, acc.served_a, acc.served_l
-        for c in lora_cands:
+        for c in tune_cands:
             # Mine the materials (FP-mining train pass) on the champion state — an
             # earlier candidate's adopted arm may still be loaded from its holdout,
-            # and run_tail_candidate restores the baseline only after the materials are built
+            # and run_tune_candidate restores the baseline only after the materials are built
             acc.served_w, acc.served_a, acc.served_l = served_w, served_a, served_l
             self._serve_champion(champion, acc)
             served_w, served_a, served_l = acc.served_w, acc.served_a, acc.served_l
             mat_dir = rd / "settings" / _slug(c["id"])
-            base_axes = {**c["axes"], "lora": False}
+            base_axes = {**c["axes"], "tune": False}
             wall, t0, n_skip = {}, time.monotonic(), len(skipped)
             try:
                 materials = self._materialize_timed(base_axes, mat_dir, wall)
             except Exception as exc:  # noqa: BLE001
-                log.exception("lora candidate %s material failed — rejected", c["id"])
+                log.exception("tune candidate %s material failed — rejected", c["id"])
                 skipped.append({**c, "skipped": "error",
                                 "note": f"{type(exc).__name__}: {exc}"})
                 _close_wall(wall, t0, skipped[n_skip:])
@@ -1641,9 +1641,9 @@ class Loop:
                 _close_wall(wall, t0, skipped[n_skip:])
                 continue
             try:
-                # lora axis = tail fine-tune + λ-interpolation arms —
+                # tune axis = full fine-tune + λ-interpolation arms —
                 # contract {"decision","weights","grid","setting"}
-                res = tail_round.run_tail_candidate(
+                res = tune_round.run_tune_candidate(
                     self.cfg, self.ds, base_axes, materials, mat_dir,
                     screen_fn=self._screen,
                     weights_ctl=self._weights_ctl,
@@ -1651,12 +1651,12 @@ class Loop:
                     restore_weights=champion.get("weights"),
                     seed=self.cfg.run_seed,
                     # training reuse — an equal key reuses the subset (per run, survives resume)
-                    cache_dir=self.out_dir / LORA_CACHE,
+                    cache_dir=self.out_dir / TUNE_CACHE,
                     origin={"round": self._round_no, "id": c["id"]})
                 # adopted: the winning arm stays loaded; otherwise restore_weights (current)
                 served_w = res["weights"] or champion.get("weights")
             except Exception as exc:  # noqa: BLE001 — a candidate failure is that candidate's rejection
-                log.exception("lora candidate %s failed — restored current weights and rejected", c["id"])
+                log.exception("tune candidate %s failed — restored current weights and rejected", c["id"])
                 self._weights_ctl(champion.get("weights"))
                 served_w = champion.get("weights")
                 skipped.append({**c, "skipped": "error",
@@ -1668,11 +1668,11 @@ class Loop:
                      "setting": res["setting"],
                      "fit_dev_micro_f_beta": max((g["f_beta"] for g in res["grid"]),
                                              default=0.0),
-                     "lora": res["decision"]}
+                     "tune": res["decision"]}
             _relabel_unused(entry)
             row = ({k: entry[k] for k in
                     ("id", "axes", "materials_dir", "setting",
-                     "fit_dev_micro_f_beta")} | {"lora": res["decision"]}
+                     "fit_dev_micro_f_beta")} | {"tune": res["decision"]}
                    | _requested(entry) | _unused_record(entry)
                    | _reask_record(entry) | _ledger_record(entry)
                    | _source_record(entry) | {"_wall": wall})
@@ -1681,13 +1681,13 @@ class Loop:
                 # the tripwire (training skipped for too few fit_train images) is short
                 # material — recorded as empty_axis like the classifier's, so the axis
                 # status does not count it as a failure
-                empty = ({"empty_axis": "lora"} if res["decision"].get("tripwire") else {})
-                skipped.append({**c, "skipped": "lora_gate", **empty,
+                empty = ({"empty_axis": "tune"} if res["decision"].get("tripwire") else {})
+                skipped.append({**c, "skipped": "tune_gate", **empty,
                                 **_arm_gate_record(res["decision"]),
                                 "note": res["decision"].get("reason", ""),
                                 "wall_min": _wall_min(wall)} | _reuse_record(row))
                 continue
-            # lora changes the detections — on the winning arm (the weights
+            # tune changes the detections — on the winning arm (the weights
             # loaded now) re-choose the classifier λ by the same rule as ordinary
             # candidates, and refit the rescorer on that λ
             setting = self._choose_lambda(materials, base_axes, entry, res["setting"])
@@ -1696,7 +1696,7 @@ class Loop:
                 setting = self._arm_rescorer(entry, setting, materials, mat_dir)
             # the row and the candidate keep the final setting's fit_dev (chosen λ,
             # refit rescorer) — the same as ordinary candidates. The arm grid's
-            # best stays in the lora decision's grid
+            # best stays in the tune decision's grid
             entry["setting"] = row["setting"] = setting
             entry["fit_dev_micro_f_beta"] = row["fit_dev_micro_f_beta"] = \
                 setting["fit_dev_micro_f_beta"]
@@ -1711,8 +1711,8 @@ class Loop:
                               "_weights": str(res["weights"]),
                               "eval": ev, "gate": _gate(ev)})
 
-        # --- crop classifier candidates — detector-state candidates, same discipline as lora ---
-        # Measure them on the champion's weights. If a winning lora arm stayed
+        # --- crop classifier candidates — detector-state candidates, same discipline as tune ---
+        # Measure them on the champion's weights. If a winning tune arm stayed
         # loaded and the classifier then won, the champion would be served without
         # that arm while its τ and holdout F came from on top of it — they would
         # not match the serving state (adapt_round restores only the artifact).
@@ -1790,7 +1790,7 @@ class Loop:
                 continue
             setting = self._arm_rescorer(entry, res["setting"], materials, mat_dir)
             # the row and the candidate keep the final setting's (refit rescorer)
-            # fit_dev — as for lora. The λ grid values (before the refit) stay in
+            # fit_dev — as for tune. The λ grid values (before the refit) stay in
             # the classifier decision's grid
             entry["setting"] = row["setting"] = setting
             entry["fit_dev_micro_f_beta"] = row["fit_dev_micro_f_beta"] = \
@@ -1881,7 +1881,7 @@ def run_rounds(dataset_root, *, out_dir, planner: str = "deterministic",
         # there is no sealed split and this run's micro_f_beta is optimistically
         # biased. Reporters must check this to avoid mixing both in one table (see core.data).
         "holdout_split": loop.ds.holdout_split,
-        # whether the training material (lora, rescorer, classifier) was a
+        # whether the training material (tune, rescorer, classifier) was a
         # fit_train subset — look at it when comparing training time and scores
         # across datasets (fitting.subsample)
         "fit_train": loop.fit_train_summary(),
@@ -1906,7 +1906,7 @@ def _invalidating_hooks(hooks: dict) -> dict:
     """Wrap the detector-state controls (weights_ctl, adapt_ctl) to empty the pass
     cache on every call. Once weights or the artifact change, the same input is
     a different inference — every state change goes through these controls
-    (_restore_detector_state, the lora arm, the classifier arm), so one place
+    (_restore_detector_state, the tune arm, the classifier arm), so one place
     covers them."""
     out = dict(hooks)
     for key in ("weights_ctl", "adapt_ctl"):
@@ -1940,7 +1940,7 @@ def _wall_min(wall: dict) -> dict:
     stage and total.
 
     materialize (material mining) · screen (fit_dev scoring — including the
-    prescreen, lora/classifier training and an ordinary candidate's rescorer
+    prescreen, tune/classifier training and an ordinary candidate's rescorer
     refit; an arm candidate refits after screen closes, so that is not here — it
     is in rescorer_min) · holdout (evaluation). The planner reads per-axis cost
     from it. Keys starting with `_` (record-only computation time) are not cost
@@ -2295,7 +2295,7 @@ def _reask_record(c: dict) -> dict:
 
 def _source_record(c: dict) -> dict:
     """The source of carried and human candidates and the deterministic remedy
-    (remedy: kind:axis=value) — shared by plain candidates and the lora and
+    (remedy: kind:axis=value) — shared by plain candidates and the tune and
     classifier arms. Whether a row is carried is told by source, not by id shape
     (carry_)."""
     return ({"source": c["source"]} if c.get("source") else {}) \
@@ -2313,11 +2313,11 @@ def _arm_gate_record(decision: dict) -> dict:
 
 def _reuse_record(c: dict) -> dict:
     """The origin of a run cache a detector-state arm used instead of training —
-    lora: delta_reused ({"tail": {round, id}}, loop.tail_round._train_or_reuse),
+    tune: delta_reused ({"tune": {round, id}}, loop.tune_round._train_or_reuse),
     classifier: classifier_reused ({round, id}, loop.adapt_round._train_or_reuse).
     It explains why wall_min is short."""
     out = {}
-    if reused := (c.get("lora") or {}).get("delta_reused"):
+    if reused := (c.get("tune") or {}).get("delta_reused"):
         out["delta_reused"] = reused
     if reused := (c.get("crop_classifier") or {}).get("classifier_reused"):
         out["classifier_reused"] = reused
@@ -2329,7 +2329,7 @@ def _rescorer_record(c: dict) -> dict:
     discriminator comparison scores (rescorer_cmp) — artifact only (not carried
     in the planner prompt)."""
     out = {}
-    # an ordinary candidate brings the entry (underscore keys); lora and classifier
+    # an ordinary candidate brings the entry (underscore keys); tune and classifier
     # arms bring the row with the output keys moved onto it
     for key in ("rescorer_min", "rescorer_cmp"):
         if val := c.get(f"_{key}") or c.get(key):
@@ -2340,12 +2340,12 @@ def _rescorer_record(c: dict) -> dict:
 def _classifier_lambda_record(c: dict) -> dict:
     """The classifier blend λ the candidate chose — a classifier arm (the grid's
     best when not adopted; Δ is in classifier_decision.json's grid), or an
-    ordinary or lora (winning arm) candidate that re-chose λ while the champion
+    ordinary or tune (winning arm) candidate that re-chose λ while the champion
     had a classifier (_choose_lambda — its grid is classifier_lambda_grid)."""
     lam = (c.get("crop_classifier") or {}).get("lam")
     if lam is None:
         lam = c.get("_adapt_lambda")
-    if lam is None:      # a lora arm row — the λ chosen on the winning arm, moved onto the output key
+    if lam is None:      # a tune arm row — the λ chosen on the winning arm, moved onto the output key
         lam = c.get("classifier_lambda")
     out = {"classifier_lambda": lam} if lam is not None else {}
     if c.get("classifier_lambda_grid"):
@@ -2355,7 +2355,7 @@ def _classifier_lambda_record(c: dict) -> dict:
 
 def _unused_record(c: dict) -> dict:
     """Unused axes to keep on the history row — shared by plain candidates and
-    the lora and classifier arms."""
+    the tune and classifier arms."""
     return {"unused_axes": c["unused_axes"]} if c.get("unused_axes") else {}
 
 
@@ -2478,7 +2478,7 @@ def _winner_axes(winner: dict) -> tuple[dict, bool]:
 def _measured_axes(axes: dict, *, rescorer: bool) -> dict:
     """Reconcile candidate axes with **the actually measured state**.
 
-    Upstream arms (lora, classifier) also refit the rescorer and measure with
+    Upstream arms (tune, classifier) also refit the rescorer and measure with
     it on. If the refit is identity (α=0 for every class), axes reflects that."""
     return {**axes, "rescorer": bool(rescorer)}
 
@@ -2512,29 +2512,29 @@ def _same_state(a, b) -> bool:
 
 
 def _route_detector_state(axes: dict, champion_axes: dict) -> str:
-    """Routing for detector-state axes (lora, crop_classifier) — based on axes
+    """Routing for detector-state axes (tune, crop_classifier) — based on axes
     **newly enabled** relative to the champion. Axes inherited from the champion
     are already loaded in the client (2D state: weights × adapt_root), so normal
-    wiring suffices and the tail arm grid is not needlessly re-run. Two newly
+    wiring suffices and the tune arm grid is not needlessly re-run. Two newly
     enabled axes in one candidate cannot be attributed, so it is rejected.
     Sequential combinations (a single increment of one axis on top of a
     champion that holds the other) are allowed via the corresponding arm: the
-    classifier arm runs on the current weights, the lora arm preserves adapt_root.
+    classifier arm runs on the current weights, the tune arm preserves adapt_root.
 
     A candidate that turns off an axis the champion holds is "off" — the
     detector state is not unloaded per candidate, so measuring it through
     normal wiring would put an off label on a result measured with the state
     still loaded (and, if adopted, split the label from what is served)."""
     if any(champion_axes.get(k) and not axes.get(k)
-           for k in ("lora", "crop_classifier")):
+           for k in ("tune", "crop_classifier")):
         return "off"
-    new_lora = bool(axes.get("lora")) and not champion_axes.get("lora")
+    new_tune = bool(axes.get("tune")) and not champion_axes.get("tune")
     new_cls = (bool(axes.get("crop_classifier"))
                and not champion_axes.get("crop_classifier"))
-    if new_lora and new_cls:
+    if new_tune and new_cls:
         return "compound"
-    if new_lora:
-        return "lora"
+    if new_tune:
+        return "tune"
     if new_cls:
         return "classifier"
     return "wired"

@@ -301,7 +301,7 @@ def test_pass_cache_keys_prompt_images_by_content(tmp_path):
 
 
 def test_pass_cache_is_cleared_when_detector_state_changes(tmp_path):
-    """Once the detector state (LoRA weights, classifier artifact) changes, the
+    """Once the detector state (tune weights, classifier artifact) changes, the
     same input is a different inference."""
     paths = _colored_images(tmp_path, 2)
     client = ContentClient()

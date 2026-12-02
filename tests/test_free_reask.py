@@ -1,8 +1,8 @@
 """A proposal that is the champion itself does not use up the round's re-ask.
 
 Why: a validation run's only candidate in a round was the
-request that had adopted the current champion ({lora, rescorer}; the rescorer
-refit came out identity, so the champion label was {lora}). Combo dedup dropped
+request that had adopted the current champion ({tune, rescorer}; the rescorer
+refit came out identity, so the champion label was {tune}). Combo dedup dropped
 it as combo_tried, and the round's one re-ask was spent on it.
 
 - A combination equal to the champion (its current axes or the request axes
@@ -24,8 +24,8 @@ from tests.test_loop import big_root  # noqa: F401 — fixture reuse
 
 
 def _hist_with_relabeled_champion():
-    asked = validate_axes({"lora": True, "rescorer": True})
-    champ = validate_axes({"lora": True})
+    asked = validate_axes({"tune": True, "rescorer": True})
+    champ = validate_axes({"tune": True})
     return [
         {"round": 0, "champion": {"axes": validate_axes({}), "round": 0,
                                   "id": "baseline"}, "candidates": [],
@@ -39,9 +39,9 @@ def _hist_with_relabeled_champion():
 def test_filter_names_the_champion_combo(big_root, tmp_path):  # noqa: F811
     loop = Loop(_cfg(big_root), big_root, tmp_path / "run")
     hist = _hist_with_relabeled_champion()
-    same = {"id": "c", "axes": validate_axes({"lora": True, "rescorer": True})}
-    label = {"id": "e", "axes": validate_axes({"lora": True})}
-    other = {"id": "d", "axes": validate_axes({"lora": True, "tiling": 2})}
+    same = {"id": "c", "axes": validate_axes({"tune": True, "rescorer": True})}
+    label = {"id": "e", "axes": validate_axes({"tune": True})}
+    other = {"id": "d", "axes": validate_axes({"tune": True, "tiling": 2})}
     hist[1]["candidates"].append({"id": "r1_b", "axes": other["axes"]})
     fresh, dropped = loop._filter([same, label, other], hist)
     assert fresh == []

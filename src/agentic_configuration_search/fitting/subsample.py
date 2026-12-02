@@ -1,4 +1,4 @@
-"""fit_train subset — an image cap on the training material (lora, rescorer, crop classifier).
+"""fit_train subset — an image cap on the training material (tune, rescorer, crop classifier).
 
 The three trainings read all of fit_train, so their time follows the dataset
 size. When fit_train is larger than `subsample.max_images`, only that many

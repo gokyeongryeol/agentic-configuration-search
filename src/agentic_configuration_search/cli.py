@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(name)s %(levelname)s %(message)s")
     cfg = _build_cfg(args)
-    # Workers (dinov3, adapt, yoloe_tail) are subprocesses with a different cwd — all paths must be absolute
+    # Workers (dinov3, adapt, yoloe_tune) are subprocesses with a different cwd — all paths must be absolute
     dataset_root = Path(cfg.dataset).resolve()
     out_dir = (Path(args.out) if args.out else
                Path(cfg.out_dir) / dataset_root.name / "run").resolve()

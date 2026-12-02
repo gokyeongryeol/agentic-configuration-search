@@ -134,10 +134,10 @@ def test_turning_an_axis_off_is_not_a_try_of_it():
 
 
 def test_arm_gates_and_unused_axes_charge_only_their_axis():
-    h = H0 + [_row(r, BASE, [_cand(f"a{r}", {"lora": True, "alias": "vlm"},
-                                   skipped="lora_gate")]) for r in (1, 2)]
+    h = H0 + [_row(r, BASE, [_cand(f"a{r}", {"tune": True, "alias": "vlm"},
+                                   skipped="tune_gate")]) for r in (1, 2)]
     st = axis_status(h, 2)
-    assert st.axes["lora"].status == "off" and st.axes["alias"].measured == 0
+    assert st.axes["tune"].status == "off" and st.axes["alias"].measured == 0
     # a relabelled candidate — the unused tiling is unused, the holdout result is exemplar's
     h = H0 + [_row(r, BASE, [_cand(f"t{r}", {"tiling": 2, "exemplar": "base"},
                                    unused_axes=["tiling"])], evaluated=[f"t{r}"])
@@ -201,9 +201,9 @@ def test_constraint_lines_follow_disabled_axes():
     from agentic_configuration_search.planner.llm import _constraint_lines
     full = " ".join(_constraint_lines((), AxisStatus(2)))
     assert "compound_server_state" in full and "tiling_blocked" in full
-    part = " ".join(_constraint_lines(("lora", "tiling"), AxisStatus(2)))
+    part = " ".join(_constraint_lines(("tune", "tiling"), AxisStatus(2)))
     assert "compound_server_state" not in part and "tiling_blocked" not in part
-    assert "Once crop_classifier is on" in part and "lora" not in part
+    assert "Once crop_classifier is on" in part and "tune" not in part
 
 
 def test_llm_fallback_candidates_are_tagged():
@@ -280,11 +280,11 @@ def test_filter_spares_the_llm_fallback_and_uses_the_given_status_history(
     assert [c["id"] for c in fresh] == ["x"] and not dropped
 
 
-def test_lora_tripwire_is_empty_material_not_a_failure():
-    h = H0 + [_row(r, BASE, [_cand(f"l{r}", {"lora": True}, skipped="lora_gate",
-                                   empty_axis="lora", arm_gate={"tripwire": True})])
+def test_tune_tripwire_is_empty_material_not_a_failure():
+    h = H0 + [_row(r, BASE, [_cand(f"l{r}", {"tune": True}, skipped="tune_gate",
+                                   empty_axis="tune", arm_gate={"tripwire": True})])
               for r in (1, 2)]
-    s = axis_status(h, 2).axes["lora"]
+    s = axis_status(h, 2).axes["tune"]
     assert s.status == "open" and s.measured == 0 and s.no_material
 
 
@@ -293,9 +293,9 @@ def test_digest_skips_champion_values_and_off_axes():
     from agentic_configuration_search.planner.llm import _digest_lines
     diag = {"train": {"summary": {"fn": {"below_threshold": 9}}}}
     champ = validate_axes({"rescorer": True, "exemplar": "base"})
-    line = _digest_lines(diag, champion=champ, off={"lora"})[0]
+    line = _digest_lines(diag, champion=champ, off={"tune"})[0]
     axes = line.split("->")[1]
-    assert "rescorer" not in axes and "lora" not in axes
+    assert "rescorer" not in axes and "tune" not in axes
     assert "exemplar=fn_arm" in axes and "crop_classifier" in axes
 
 
@@ -324,9 +324,9 @@ def test_digest_says_when_nothing_can_be_proposed_now():
     diag = {"train": {"summary": {"fn": {"localization": 4}, "fp": {"duplicate": 2,
                                                                    "class_confusion": 3}}}}
     lines = {l.split(":")[0][2:]: l for l in _digest_lines(
-        diag, champion=validate_axes({"lora": True}),
+        diag, champion=validate_axes({"tune": True}),
         empty={("alias", "vlm"), ("text_negatives", "gt_crop")})}
-    assert lines["localization"].endswith(NONE_NOW)     # lora is already on
+    assert lines["localization"].endswith(NONE_NOW)     # tune is already on
     assert lines["duplicate"].endswith(NO_REMEDY)        # no remedy at all
     assert "alias" not in lines["class_confusion"] and "text_negatives" not in lines["class_confusion"]
 
@@ -366,14 +366,14 @@ def test_failure_rounds_follow_the_failure_kinds():
 
 # ------------------------------------------------- axes worth re-measuring after a champion change
 
-LORA = validate_axes({"rescorer": True, "lora": True})
+LORA = validate_axes({"rescorer": True, "tune": True})
 
 
 def _stale_history():
-    """R1: classifier held-out fail (on RES). R2: lora adopted — the champion changed."""
+    """R1: classifier held-out fail (on RES). R2: tune adopted — the champion changed."""
     return H0 + [_row(1, RES, [_cand("a", {"rescorer": True, "crop_classifier": True})],
                       evaluated=["a"]),
-                 _row(2, LORA, [_cand("b", {"rescorer": True, "lora": True})],
+                 _row(2, LORA, [_cand("b", {"rescorer": True, "tune": True})],
                       adopted="b", evaluated=["b"])]
 
 
@@ -381,12 +381,12 @@ def test_axis_failed_under_an_earlier_champion_is_stale():
     st = axis_status(_stale_history(), 2)
     assert st.champion_round == 2
     assert st.axes["crop_classifier"].stale(st.champion_round)
-    assert not st.axes["lora"].stale(st.champion_round)          # ON
+    assert not st.axes["tune"].stale(st.champion_round)          # ON
     assert not st.axes["exemplar"].stale(st.champion_round)      # never measured
 
 
 def test_stale_clears_once_measured_under_the_new_champion():
-    h = _stale_history() + [_held_out_fail(3, LORA, "c", {"rescorer": True, "lora": True,
+    h = _stale_history() + [_held_out_fail(3, LORA, "c", {"rescorer": True, "tune": True,
                                                          "crop_classifier": True})]
     st = axis_status(h, 2)
     assert not st.axes["crop_classifier"].stale(st.champion_round)
@@ -398,7 +398,7 @@ def test_unused_and_no_change_are_not_stale():
                                   skipped="axis_unused", unused_axes=["exemplar"]),
                             _cand("t", {"rescorer": True, "alias": "vlm"},
                                   skipped="fit_dev_identical")]),
-              _row(2, LORA, [_cand("b", {"rescorer": True, "lora": True})],
+              _row(2, LORA, [_cand("b", {"rescorer": True, "tune": True})],
                    adopted="b", evaluated=["b"])]
     st = axis_status(h, 2)
     assert not st.axes["exemplar"].stale(st.champion_round)
@@ -407,7 +407,7 @@ def test_unused_and_no_change_are_not_stale():
 
 def test_failure_in_the_adoption_round_was_under_the_old_champion():
     """Other candidates of the adopting round were measured on the old champion — worth re-measuring."""
-    h = H0 + [_row(1, LORA, [_cand("b", {"rescorer": True, "lora": True}),
+    h = H0 + [_row(1, LORA, [_cand("b", {"rescorer": True, "tune": True}),
                              _cand("k", {"rescorer": True, "crop_classifier": True})],
                    adopted="b", evaluated=["b", "k"])]
     st = axis_status(h, 2)
@@ -430,7 +430,7 @@ def test_an_attempt_without_an_outcome_still_counts_as_retried():
     """A try under the new champion that ended without an outcome (outside screen's
     top K) is still a try — a marker left on would have the board say "not retried"
     while the champion column says "screened"."""
-    h = _stale_history() + [_row(3, LORA, [_cand("c", {"rescorer": True, "lora": True,
+    h = _stale_history() + [_row(3, LORA, [_cand("c", {"rescorer": True, "tune": True,
                                                       "crop_classifier": True})])]
     st = axis_status(h, 2)
     assert st.axes["crop_classifier"].tried == 2
@@ -455,7 +455,7 @@ def test_marker_is_left_off_axes_that_cannot_be_proposed_alone():
     from agentic_configuration_search.planner.board import board_lines
     h = H0 + [_row(1, RES, [_cand("a", {"rescorer": True, "exemplar": "base",
                                         "visual_negatives": "fp_crop"})], evaluated=["a"]),
-              _row(2, LORA, [_cand("b", {"rescorer": True, "lora": True})],
+              _row(2, LORA, [_cand("b", {"rescorer": True, "tune": True})],
                    adopted="b", evaluated=["b"])]
     st = axis_status(h, 2)
     assert st.axes["visual_negatives"].stale(2) and st.axes["exemplar"].stale(2)

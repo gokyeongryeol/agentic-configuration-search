@@ -39,10 +39,10 @@ combination's loss cannot be attributed to one value, so it does not make the
 value "clearly lost".
 
 **Prescreened axes** are only the prompt and inference axes (alias, exemplar,
-text_negatives, visual_negatives, tiling). For rescorer, lora and
-crop_classifier the expensive part (rescorer refit, LoRA training, classifier
+text_negatives, visual_negatives, tiling). For rescorer, tune and
+crop_classifier the expensive part (rescorer refit, tune training, classifier
 training) comes before the fit_dev comparison, so a subset screen has nothing
-to save (the lora and classifier arms already put a fit_dev margin gate before
+to save (the tune and classifier arms already put a fit_dev margin gate before
 holdout). A value that ever changed the champion (an adopted candidate's
 increment) is not prescreened.
 """
@@ -68,10 +68,10 @@ _BLOCKED = {"tiling_blocked", "combo_tried", "champion_combo", "axis_disabled",
             "axis_retired", "carried_duplicate",
             "duplicate_axes", "max_candidates", "no_change", "invalid_axes",
             "detector_state_off", "compound_server_state", "missing_hook",
-            "lora_deps", "adapt_ctl"}
+            "tune_deps", "adapt_ctl"}
 _OUTCOME = {"lost_value_prescreen": "prescreened", "axis_unused": "unused",
             "same_setting": "same_setting", "no_material": "no_material",
-            "rescorer_identity": "no_effect", "lora_gate": "arm_gate",
+            "rescorer_identity": "no_effect", "tune_gate": "arm_gate",
             "classifier_gate": "arm_gate", "error": "error",
             # reached screen but dropped out at the pre-holdout fit_dev verdict
             "fit_dev_lost": "screened", "fit_dev_identical": "same_setting"}
@@ -126,7 +126,7 @@ def _outcome(c: dict, evaluated: dict) -> str:
 
 
 def _merged_rows(entry: dict) -> list[dict]:
-    """Merge two rows with the same id in one round (the lora and classifier arms
+    """Merge two rows with the same id in one round (the tune and classifier arms
     leave both a screen row and an arm-gate rejection row) — the later row
     wins."""
     by_id: dict[str, dict] = {}

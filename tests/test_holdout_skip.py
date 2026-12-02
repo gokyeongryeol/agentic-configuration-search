@@ -17,7 +17,7 @@ from agentic_configuration_search.infer import gateway
 from agentic_configuration_search.loop.runner import Loop, _holdout_pick, run_rounds
 from tests.test_loop import _gt_lookup, _hist, _fakes
 from tests.test_loop import big_root  # noqa: F401 — fixture reuse
-from tests.test_tail import root  # noqa: F401 — fixture reuse
+from tests.test_tune import root  # noqa: F401 — fixture reuse
 from tests.test_lost_value_prescreen import _neg_hurts_infer
 from tests.test_time_efficiency import _llm_by_round
 
@@ -173,24 +173,24 @@ def test_holdout_skip_does_not_depend_on_holdout(big_root, tmp_path,  # noqa: F8
     assert view(a) == view(b)
 
 
-def test_lora_arm_that_lost_on_fit_dev_skips_holdout(root, tmp_path,  # noqa: F811
+def test_tune_arm_that_lost_on_fit_dev_skips_holdout(root, tmp_path,  # noqa: F811
                                                     monkeypatch):
-    """The lora arm follows the same rule — even past the arm's fit_dev margin
+    """The tune arm follows the same rule — even past the arm's fit_dev margin
     gate, if the (winning arm − champion) fit_dev comparison is a clear loss it
     is not sent to holdout, and the champion's weights stay served."""
-    from agentic_configuration_search.loop import tail_round
-    from tests.test_tail import FakeDetector, _fake_infer as tail_infer
-    from tests.test_tail import _fakes as tail_fakes
+    from agentic_configuration_search.loop import tune_round
+    from tests.test_tune import FakeDetector, _fake_infer as tune_infer
+    from tests.test_tune import _fakes as tune_fakes
 
     server = FakeDetector()
-    monkeypatch.setattr(gateway, "infer_config", tail_infer(root, server))
+    monkeypatch.setattr(gateway, "infer_config", tune_infer(root, server))
 
     def fake_train(cfg, *, out_dir, **kw):
-        p = tmp_path / "tuned" / "tuned_tail.pt"
+        p = tmp_path / "tuned" / "tuned.pt"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"stub")
         return p
-    monkeypatch.setattr(tail_round, "train_tail", fake_train)
+    monkeypatch.setattr(tune_round, "train_tune", fake_train)
     monkeypatch.setattr(Loop, "_fit_dev_cmp",
                         lambda self, setting, **k: {"delta": -0.2, "ub": -0.1, "n": 4})
     evaluated: list = []
@@ -201,18 +201,18 @@ def test_lora_arm_that_lost_on_fit_dev_skips_holdout(root, tmp_path,  # noqa: F8
     cfg = config_from_dict({
         "planner": {"kind": "deterministic"},
         "dataset": str(root),
-        "lora": {"lambdas": [0.0, 1.0], "margin": 0.01, "min_images": 4}})
+        "tune": {"lambdas": [0.0, 1.0], "margin": 0.01, "min_images": 4}})
     cand = tmp_path / "c.yaml"
-    cand.write_text("- id: adapt\n  axes: {lora: true}\n  rationale: x\n")
+    cand.write_text("- id: adapt\n  axes: {tune: true}\n  rationale: x\n")
     result = run_rounds(
         root, out_dir=tmp_path / "run", planner="deterministic", rounds=1,
         cfg=cfg, candidates_file=cand,
         detector_hooks={"weights_ctl": server.ctl, "repo_root": tmp_path,
                         "base_weights": tmp_path / "yoloe.pt"},
-        **tail_fakes())
-    # the deterministic planner may propose the same lora combination — look by axes
+        **tune_fakes())
+    # the deterministic planner may propose the same tune combination — look by axes
     rows = [c for c in _hist(tmp_path / "run")[1]["candidates"]
-            if c["axes"].get("lora") and c.get("skipped") != "combo_tried"]
+            if c["axes"].get("tune") and c.get("skipped") != "combo_tried"]
     assert rows and any(c.get("skipped") == "fit_dev_lost" for c in rows)
     assert not evaluated
     assert result.champion["weights"] is None and server.weights is None
