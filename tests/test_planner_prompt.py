@@ -379,7 +379,7 @@ def test_visual_negatives_needs_an_exemplar_champion():
 # --- prompt terms ------------------------------------------------------------------
 
 def test_prompt_names_the_held_out_split_held_out():
-    """The stored key "test" is legacy — the prompt carries it only as held_out."""
+    """The stored key "test" is the holdout diagnosis — the prompt carries it only as held_out."""
     diag = {"train": {"n_images": 3, "summary": {"fn": {"missed": 4}}},
             "test": {"n_images": 2, "summary": {"fn": {"missed": 1}},
                      "per_class": {"a": {"gt": 1}}}}

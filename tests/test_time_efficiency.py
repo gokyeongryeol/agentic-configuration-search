@@ -339,7 +339,7 @@ def test_prescreen_skipped_below_min_grid(big_root, tmp_path,  # noqa: F811
 
 def test_prescreen_pass_keeps_full_screen_numbers(big_root, tmp_path,  # noqa: F811
                                                   monkeypatch):
-    """If tiles are used on the subset, the full fit_dev is screened as before — same numbers."""
+    """If tiles are used on the subset, the full fit_dev is screened — the same numbers."""
     monkeypatch.setattr(gateway, "infer_config", _tile_helps_infer(_gt_lookup(big_root)))
     plan = {1: [{"id": "t2", "axes": {"tiling": 2}, "rationale": "x"}]}
     recs = []

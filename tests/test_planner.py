@@ -919,8 +919,8 @@ def test_llm_prompt_lists_carried_candidates_only_when_present(tmp_path):
 
 def test_sanitize_merges_candidate_over_champion():
     """The planner lists only the axes it changes — omitted axes keep the
-    champion's value. They used to be filled from BASELINE, silently turning the
-    champion's axes (rescorer, tune, ...) off."""
+    champion's value — they are not reset to BASELINE, which would silently turn
+    the champion's axes (rescorer, tune, ...) off."""
     champ = validate_axes({"rescorer": True, "tune": True})
     out = sanitize_candidates([{"id": "t", "axes": {"tiling": 2}},
                                {"id": "off", "axes": {"rescorer": False}}],

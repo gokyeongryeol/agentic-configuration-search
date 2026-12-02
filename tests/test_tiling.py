@@ -212,7 +212,7 @@ def test_run_tiled_grid_calls_full_plus_g_squared():
 # --- merge vectorization: results must be bit-identical to the old implementation (a 1×1 IoU per detection pair) ---
 
 def _reference_merge(full_dets, tile_dets, mode="nmm", tiles=None, width=0, height=0):
-    """merge as it was before vectorization — the equivalence reference."""
+    """The per-box (unvectorized) merge — the equivalence reference."""
     import numpy as np
     from agentic_configuration_search.core.tiling import NMS_IOU, _iou_matrix, _seam_adjacent, interior_seams
     pool = [{**d, "sources": list(d.get("sources", ["full"]))} for d in full_dets]

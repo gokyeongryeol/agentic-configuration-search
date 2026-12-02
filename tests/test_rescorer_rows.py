@@ -119,8 +119,7 @@ def test_config_validates_max_train_rows():
 
 
 def test_fit_rescorer_under_the_cap_is_unchanged(tmp_path):
-    """Under the cap the fit is unweighted and the same as before — P̂ and α match
-    a fit with the cap off."""
+    """Under the cap the fit is unweighted — P̂ and α match a fit with the cap off."""
     from tests.test_rescorer import _fit, _rs
     kw = dict(min_samples=50, min_samples_per_class=1, margin=0.005, ensemble_members=2)
     off, info_off = _fit(tmp_path / "a", _rs(**kw, max_train_rows=None))

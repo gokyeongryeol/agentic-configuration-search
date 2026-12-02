@@ -257,7 +257,7 @@ def test_loader_round_trips_trainable_checkpoint(tmp_path):
         _load_classifier_state(_tiny_peft(0), broken, tmp_path)
 
     full = {"state_dict": trained.state_dict(), "num_classes": 3,
-            "classifier_model": "siglip"}            # an older run's format
+            "classifier_model": "siglip"}            # no trainable marker: the full state dict
     old = _tiny_peft(1)
     _load_classifier_state(old, full, tmp_path)
     assert torch.equal(old(x), trained(x))

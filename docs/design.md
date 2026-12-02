@@ -96,7 +96,7 @@ training (`null` turns it off — a cap of 0 is refused by config, since it read
   low-score FPs shrink a lot, FPs near the threshold mostly stay. Kept rows
   carry inverse-probability weights (stratum's original count ÷ kept) so the
   GBDT and the isotonic calibration see the original distribution (TP rate,
-  score distribution). Under the cap it is the same uniform fit as before, and
+  score distribution). Under the cap it is an unweighted uniform fit, and
   fit_dev rows (α grid, non-degradation check) are not thinned.
 
 ### Class-name normalization
@@ -257,8 +257,8 @@ planner's input for the same round.
   common at grid 2) is first
   screened on a deterministic fit_dev subset (`screen.prescreen_fraction`,
   `prescreen_min_images`); if no class uses tiles there, it is rejected without
-  the full screen. If they are used, the full fit_dev is screened as before
-  (numbers unchanged). If the subset is `screen.prescreen_max_share` (0.5) of
+  the full screen. If they are used, the full fit_dev is screened (the numbers
+  equal those without a prescreen). If the subset is `screen.prescreen_max_share` (0.5) of
   fit_dev or more, the full screen runs directly without a prescreen — a pass
   would be measured again, so nothing is saved. A grid below the champion's
   is not prescreened: it is cheaper, and unused tiles there do not make it
