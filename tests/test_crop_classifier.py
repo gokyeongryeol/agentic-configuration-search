@@ -270,3 +270,19 @@ def test_trainable_key_rule_matches_loader():
     names = [n for n in _tiny_peft(0).state_dict()] + [
         "base_model.model.classifier.weight", "vision_model.encoder.layers.0.mlp.fc1.weight"]
     assert [worker.is_trainable_key(n) for n in names] == [_is_trainable_key(n) for n in names]
+
+
+def test_train_crop_classifier_forwards_the_step_budget(tmp_path, monkeypatch):
+    """train_crop_classifier hands max_steps to the worker launcher."""
+    seen = {}
+
+    def fake_worker(repo_root, **kw):
+        seen.update(kw)
+        Path(kw["out_path"]).write_bytes(b"x")
+        return kw["out_path"]
+    monkeypatch.setattr(external, "run_adapt_worker", fake_worker)
+    monkeypatch.setattr(cc, "assemble_artifacts", lambda out, onto: None)
+    cc.train_crop_classifier(tmp_path, manifest=tmp_path / "m.jsonl", ontology=ONTO,
+                             out_dir=tmp_path / "a", device="cpu",
+                             log_path=tmp_path / "l.log", max_steps=600)
+    assert seen["max_steps"] == 600

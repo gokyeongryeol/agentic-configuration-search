@@ -33,8 +33,10 @@ no background crops for the crop classifier, which mines at these thresholds.
 
 ### fit_train subset — training time does not follow the dataset size
 
-The three trainings (tune, rescorer discriminator, crop classifier)
-read fit_train as is, so their time grows with its size. When fit_train is
+The rescorer discriminator and the crop classifier (at its default length —
+`crop_classifier.max_steps` null) read fit_train as is, so their time grows with
+its size. Tune runs a fixed number of optimizer steps (`tune.max_train_steps`),
+so the subset changes which images it sees, not how long it trains. When fit_train is
 larger than `subsample.max_images` (500), only that many images are used for
 training (`null` turns it off — a cap of 0 is refused by config, since it reads as
 "0 images"; `fitting.subsample`, `fit_train_subset.json` in the run directory).
