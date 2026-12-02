@@ -1702,7 +1702,7 @@ class Loop:
                     base_weights=self.detector_hooks["base_weights"],
                     restore_weights=champion.get("weights"),
                     seed=self.cfg.run_seed,
-                    # training reuse — an equal key reuses the subset (per run, survives resume)
+                    # training reuse — an equal key reuses the tuned delta (per run, survives resume)
                     cache_dir=self.out_dir / TUNE_CACHE,
                     origin={"round": self._round_no, "id": c["id"]})
                 # adopted: the winning arm stays loaded; otherwise restore_weights (current)
