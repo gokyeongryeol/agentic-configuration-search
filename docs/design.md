@@ -358,6 +358,21 @@ planner's input for the same round.
   champion, and holdout is not reused within the round. Carried candidates go
   through the same filters as planner and human candidates, whichever planner
   is used.
+- **tune first (`search.tune_first`, on by default).** If no candidate in the
+  run has asked for tune and reached tune wiring yet (the row's `tune` arm
+  decision, or the outcome: the tune
+  tripwire, no wiring in the run, an error — a request dropped before that by a
+  filter, an unmeasurable combination such as tune with a newly enabled
+  crop_classifier, the candidate cap or another axis's empty material does not
+  count), and none of this round's candidates that survived the filter would be
+  measured as a tune arm, the loop adds one tune
+  candidate on top of the champion (`r<round>_tune_first`, `source: rule`,
+  `planner.deterministic.tune_first`), whichever planner is used. Training the
+  detector is the axis most likely to change the result, while planners tend to
+  try the cheap inference axes first. Adoption is still the gate's. It is not
+  added when tune is disabled (axis or value), already in the champion, or
+  blocked by the data (`tune.min_images`). A pure function of history, so
+  resume adds the same candidate.
 - The same setting is not evaluated twice. After screen, a candidate's served
   state (per class: config content and modality, the materials that modality
   uses, rescorer on/off, server state) is compared with the champion, its
@@ -482,9 +497,10 @@ planner's input for the same round.
     carries one class's phrases over to another). Every phrase needs a type noun,
     and a hard-to-make-out crop gets a best guess — the schema rules out an
     empty list.
-  - Crop notes get a glossary of the error kinds and what `class=` means (the
-    predicted class for a false positive, the true class for a miss), and are told
-    not to restate the kind or cite our upscaling as a cause.
+  - Crop notes are one sentence of at most 30 words per crop, get a glossary of
+    the error kinds and what `class=` means (the predicted class for a false
+    positive, the true class for a miss), and are told not to restate the kind
+    or cite our upscaling as a cause.
   - Negative refinement states the pool's source (fp_crop, gt_crop, background)
     truthfully and blocks phrases naming the target or any other category — the
     client emulates suppression target-agnostically (a negative removes any
@@ -507,7 +523,9 @@ planner's input for the same round.
   rounds one line each; explanations of the detail rows' fields — fit_dev_cmp,
   tiling_used, unused_axes, modality, neg_eta_used, same_as,
   gate_passed_but_lost, lost_values, wall_min, material — follow right below,
-  only for fields present in some row) → Diagnosis digest (a one-line definition
+  only for fields present in some row; `neg_eta_grid` is carried only on the
+  first row and where it changes) → Error shift at recent adoptions (below; only
+  when there is one) → Diagnosis digest (a one-line definition
   of the error kinds, `ERROR_KINDS` — every FP/FN kind in `core.metrics` — then per cause, this
   round's count in train and held-out and the axis=values that can be proposed
   now for it — left out: disabled axes, values the data blocks, values the
@@ -545,20 +563,41 @@ planner's input for the same round.
   tried under the current champion (those under it, and earlier ones that do not
   turn the current champion's axes off) and carried candidates. axis_status,
   ledger and gates decide; the board only presents.
-- **Untried axes are suggested first (guidance only, nothing is blocked).** An
-  axis whose run column says "never tried in this run" (axes that cannot be
-  proposed alone now — BLOCKED, or visual_negatives without an exemplar
-  champion — say "not tried" instead and are not targets) is preferred over
-  another variant of an already-tried value unless the diagnosis gives a
-  concrete reason (one sentence in the Rules). The basis is the axis status's
-  try count (a quantity variant counts for its function axis; rows dropped
-  without being measured do not count). With few candidates per round the order
-  is the budget. Re-measuring a "not retried under this champion" axis is not
-  such a variant (its last result is from another champion). The deterministic
-  planner is unchanged.
+- **Values already measured are marked on the board.** A propose value whose
+  setting — the champion plus only that value — was already measured in this run
+  (`ledger.tried_under_champion`, including the request that adopted the
+  champion) carries "(tried alone)"; a value already re-queued by this round's
+  carryover carries "(queued)". The legend says evaluation is deterministic, so
+  proposing such a value alone again gives the same numbers and is dropped as a
+  repeat (`combo_tried`, `champion_combo`, `carried_duplicate`); an axis whose
+  every value is marked gets a note to use it only combined with another change.
+  A row that ended in a transient error does not count while the filter still
+  allows a retry (`deterministic.ERROR_RETRIES`).
+- **Error shift at recent adoptions.** The diagnosis of round r is computed with
+  the champion at the start of round r, so for an adoption in round r the
+  diagnoses of rounds r and r+1 are before and after (`diagnose.delta`,
+  `loop.runner.diagnosis_changes`). For the last `MAX_SHIFT_ROUNDS` (3)
+  adoptions the prompt carries, per split, the error-kind counts that moved
+  (before->after, each champion at its own thresholds; "not comparable" when the
+  image count differs) and the train classes that moved most (FN, FP, miss rate;
+  `MAX_SHIFT_CLASSES` = 5). An adoption that moved nothing says so. The block
+  warns that after an axis that trains on train (tune, rescorer,
+  crop_classifier) the train counts look better than they are, so held_out is
+  the one to trust. It shrinks with the history window of the budget ladder
+  and is left out at window 0.
+- **Untried axes are suggested first (guidance only, nothing is blocked).**
+  Unless the diagnosis gives a concrete reason otherwise, an axis whose run
+  column says "never tried in this run" (axes that cannot be proposed alone
+  now — BLOCKED, or visual_negatives without an exemplar champion — say "not
+  tried" instead and are not targets) or "not retried under this champion" is
+  preferred over another variant of an already-tried value, and any of these
+  over repeating an axis that was left unused (one rule in the Rules). The
+  basis is the axis status's try count (a quantity variant counts for its
+  function axis; rows dropped without being measured do not count). With few
+  candidates per round the order is the budget. The deterministic planner is
+  unchanged.
 - **Always propose.** There is no stop field. When nothing looks promising, the
-  Rules say to propose the most informative remaining change — a "not retried
-  under this champion" axis, then an untried one.
+  Rules say to propose the most informative remaining change.
 - If the response's `expected_gain`, `cost_min` or `differs` is missing or
   malformed only that field is dropped — the candidate is neither discarded
   nor sent to the deterministic planner. They are recorded as the candidate
@@ -634,7 +673,7 @@ PROBE) from the **whole run's** history (`search.axis_retire_after`, default 2;
 ```
 runs/<dataset>/run/
   history.jsonl        # round ledger (per-candidate wall_min, reask, fit_dev_cmp, lost_values, plan,
-                       # delta_reused, classifier_reused, classifier_lambda(_grid);
+                       # delta_reused, classifier_reused, classifier_lambda(_grid), tune;
                        # per-round pass_cache counts)
   run_summary.json     # stop reason (rounds, saturation, empty_rounds), final champion,
                        # holdout_split, fit_train (training images, images before the subset,
@@ -662,9 +701,14 @@ runs/<dataset>/run/
   `same_as` (same_setting rows), `arm_gate` (arm verdict numbers), `invalid`
   (the violated rule of an invalid candidate),
   `lost_values`, `plan`, `delta_reused` / `classifier_reused` (origin of a
-  reused tune or classifier training) and `classifier_lambda` (the arm's best λ,
+  reused tune or classifier training), `tune` (the tune arm's decision, on its
+  screened row, also when that row is later skipped as fit_dev_lost /
+  fit_dev_identical; the separately recorded tune_gate, tune_deps and error rows do
+  not carry it — `search.tune_first` reads either to tell a request that reached
+  tune wiring) and `classifier_lambda` (the arm's best λ,
   or the λ an ordinary candidate re-chose, with `classifier_lambda_grid`),
-  `source` (carryover or human), `remedy` (deterministic candidates),
+  `source` (carryover, human, fallback — the deterministic fallback of a failed
+  LLM round — or rule — the tune_first candidate), `remedy` (deterministic candidates),
   `prescreen` (the subset verdict) and `tiling_f` (tiling candidates' fit_dev
   comparison); the round's champion summary carries `classifier_lambda`; round rows carry
   `pass_cache`, and decisions `reasks`/`free_reasks`. `plan` is the LLM

@@ -144,7 +144,8 @@ LR_SCHEDULERS = ("cosine", "linear")
 class TuneCfg:
     """tune axis = YOLOE full fine-tune (backbone, neck and head; preset
     fitting.tune.PRESET) + λ-interpolation arms — **off by default**; the planner
-    enables it on a structural-miss diagnosis. Training uses fit_train, λ scoring
+    enables it on a structural-miss diagnosis, or the loop's search.tune_first
+    rule measures it at the first chance. Training uses fit_train, λ scoring
     uses fit_dev. λ=0 is in the grid, so without a proven gain the result is
     exactly base."""
     min_images: int = 20             # block tune candidates if fit_train has fewer images (DatasetFacts)
@@ -283,6 +284,11 @@ class SearchCfg:
     # deterministic planner is the A/B control and stays as is). null = off
     # (the record is still carried in the prompt)
     axis_retire_after: int | None = 2
+    # if no tune request in the run has reached tune wiring yet, the loop adds one tune candidate
+    # (planner.deterministic.tune_first) — training the detector is the axis most
+    # likely to change the result, while planners tend to try the cheap axes first.
+    # Applies to every planner. false = off
+    tune_first: bool = True
 
 
 @dataclass(frozen=True)

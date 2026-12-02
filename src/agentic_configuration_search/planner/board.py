@@ -26,9 +26,10 @@ import json
 import statistics
 
 from .axes import BASELINE, NEGATIVE_AXES
+from .deterministic import ERROR_RETRIES
 from .axis_status import NEVER_TRIED, NOT_RETRIED
 from .gates import tiling_gate
-from .ledger import K_PARENT, axis_ledger, fmt_value
+from .ledger import K_PARENT, axis_ledger, fmt_value, kv, tried_under_champion
 from .ledger import label as value_label
 
 # cost of an axis not observed yet — minutes differ per dataset, so only the facts
@@ -49,6 +50,16 @@ _STATUS_RANK = {"champion value (k variants)": 0, "near-miss": 1,
                 "clearly-lost (prescreened)": 2, "clearly-lost": 3, "folded": 4}
 MAX_CHAMPION_VALUES = 2   # values per axis carried with numbers under the current champion (the rest by name)
 # the "never tried" mark (axis_status.NEVER_TRIED) — axes that cannot be proposed alone now show "not tried"
+
+# mark of a value whose setting (the current champion plus only that value) was
+# already measured (ledger.tried_under_champion — the same setting under an
+# earlier champion, including the request that adopted the champion). If the board
+# only says "may be proposed", the planner re-proposes it "to see again" (dropped
+# as combo_tried / champion_combo, losing the slot)
+TRIED_ALONE = "(tried alone)"
+# a value already re-queued by this round's carryover — marked for the same reason
+# (carried_duplicate)
+QUEUED = "(queued)"
 
 LEGEND = (
     "One row per axis. status: ON = on in the champion; OPEN = may be proposed; PROBE = "
@@ -74,7 +85,11 @@ LEGEND = (
     "grid folded; otherwise the latest outcome — adopted, evaluated, screened, arm_gate, "
     "prescreened, unused, no_material, same_setting, no_effect, blocked or error). min = "
     "measured minutes per candidate (materialize + fit_dev screen + held-out), median "
-    "(n, max).")
+    "(n, max). \"" + TRIED_ALONE + "\" after a value = the champion plus only that value "
+    "was already tried in this run; evaluation is deterministic, so proposing it alone "
+    "again gives the same numbers and is dropped as a repeat — use it only "
+    "combined with another change. \"" + QUEUED + "\" after a value = it is already "
+    "re-queued this round (see below); proposing it alone again is dropped as a duplicate.")
 
 
 def axis_costs(history: list[dict]) -> dict[str, list[float]]:
@@ -143,16 +158,39 @@ def _cost_cell(axis: str, costs: dict) -> str:
     return _cost(v) if v else "-"
 
 
+def _spent_errors_only(history: list[dict]) -> list[dict]:
+    """A row that ended in a transient error (skipped=error) is not a measurement —
+    left out while the filter (deterministic.tried_combos) still allows the same
+    setting again (up to ERROR_RETRIES), keeping only the error rows after that.
+    "(tried alone)" then matches what the filter blocks."""
+    errors: dict[tuple, int] = {}
+    out = []
+    for e in history:
+        keep = []
+        for c in e.get("candidates", []):
+            if c.get("skipped") == "error":
+                key = tuple(sorted((c.get("axes") or {}).items()))
+                errors[key] = errors.get(key, 0) + 1
+                if errors[key] <= ERROR_RETRIES:
+                    continue
+            keep.append(c)
+        out.append({**e, "candidates": keep})
+    return out
+
+
 def board_lines(history: list[dict], values: dict, status, *, disabled=(),
-                banned=(), facts=None, prescreen: dict | None = None) -> list[str]:
+                banned=(), facts=None, prescreen: dict | None = None,
+                queued: set[str] = frozenset()) -> list[str]:
     """The axis board — legend, table, detail lines. disabled are the axes left
     out of the board (search.disabled_axes); banned lists every disabled axis and
     axis=value (search.disabled_values) for the closing line — values already
-    holds only the allowed values."""
+    holds only the allowed values. queued = the "axis=value" labels of this
+    round's carried candidates that change a single axis."""
     champ = ((history[-1].get("champion") or {}).get("axes") or {}) if history else {}
     gate = tiling_gate(history)
     ledger = axis_ledger(history)
     costs = axis_costs(history)
+    alone = set(tried_under_champion(_spent_errors_only(history)))
     forwards = ((history[-1].get("champion") or {}).get("forwards_per_image")
                 if history else None) or 1
     rows = ["axis | status | propose | run | champion | min | note"]
@@ -182,8 +220,13 @@ def board_lines(history: list[dict], values: dict, status, *, disabled=(),
                    if p == axis and k in values and k not in disabled]
             # values in response-JSON notation (true; strings as they are) — the
             # same notation as the champion line
-            propose = ", ".join(json.dumps(v) if isinstance(v, bool) else str(v)
+            propose = ", ".join((json.dumps(v) if isinstance(v, bool) else str(v))
+                                + (f" {QUEUED}" if kv(axis, v) in queued else
+                                   f" {TRIED_ALONE}" if kv(axis, v) in alone else "")
                                 for v in opts) or "-"
+            if opts and all(kv(axis, v) in alone | queued for v in opts) and not qty:
+                note.append("every value was already tried alone or is queued: "
+                            "propose it only combined with another change")
             # quantity keys go with values to propose, or when the champion has the
             # axis on (k variants)
             if qty and opts:

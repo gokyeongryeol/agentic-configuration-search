@@ -1,7 +1,8 @@
 # agentic-configuration-search
 
-An agentic loop that searches the inference settings of YOLOE (ultralytics'
-open-vocabulary detector) for each dataset. A planner reads the FP/FN diagnosis
+An agentic loop that searches the settings of YOLOE (ultralytics'
+open-vocabulary detector) for each dataset — inference axes (prompts, negatives,
+tiling) and trained axes (rescorer, detector fine-tune, crop classifier). A planner reads the FP/FN diagnosis
 and proposes candidates; only a candidate that passes the holdout gate becomes
 the champion.
 License: AGPL-3.0 (ultralytics is imported in-process — research baseline
@@ -93,6 +94,7 @@ details in the [axis reference](docs/design.md#axis-reference).
 | `dataset_notes` | `""` | dataset description carried verbatim in the LLM prompt (English — the prompt is English only) |
 | `search.disabled_axes` | `[]` | axes not to search |
 | `search.axis_retire_after` | 2 | LLM planner: an axis with this many rounds in a row without effect turns OFF until the champion changes. null = record only |
+| `search.tune_first` | `true` | if no tune request in the run has reached tune wiring yet (and no candidate of this round is a tune arm), the loop adds one tune candidate (`tune_first`, any planner) |
 | `planner.launch.max_model_len` | 32768 | planner server context — the basis of the prompt budget (the value an attached server reports wins) |
 | `gate.min_delta` | 0.005 | minimum Δ for adoption |
 | `saturation.rounds` | 3 | stagnant rounds before stopping |

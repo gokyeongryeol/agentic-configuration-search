@@ -7,8 +7,8 @@ cause→remedy mapping.
 
 from __future__ import annotations
 
-from .axes import (BASELINE, TILING_GRIDS, DatasetFacts, merge_onto, uses_disabled_axes,
-                   validate_axes)
+from .axes import (BASELINE, TILING_GRIDS, DatasetFacts, axis_values, merge_onto,
+                   uses_disabled_axes, validate_axes)
 from .gates import tiling_gate
 
 # Error kind → (axis, value) pairs that can address it, most promising first.
@@ -166,6 +166,76 @@ def carryover(history: list[dict], disabled_axes=(), disabled_values=None, *,
                     "rationale": f"passed the gate in round {last.get('round')} but lost "
                                  "to the adopted candidate — carried onto the new champion"})
     return out
+
+
+# outcomes of a row that reached tune wiring without an arm record — the arm gate
+# (a failed margin or the tripwire), a run without the wiring, an error: the runner
+# records these rows separately, without the decision. With the arm record
+# (row["tune"] — the decision loop.runner keeps on the arm's screened row, also when
+# that row is later skipped as fit_dev_lost / fit_dev_identical) they are what
+# counts as "asked" for tune_first. A request dropped
+# before wiring (filters, an unmeasurable combination, the candidate cap, another
+# axis's empty material) says nothing about tune and does not count
+_TUNE_REACHED = {"tune_gate", "tune_deps", "error"}
+
+
+def _reached_tune(row: dict) -> bool:
+    return "tune" in row or row.get("skipped") in _TUNE_REACHED
+
+
+def _measures_tune(axes: dict, champ: dict) -> bool:
+    """Would this candidate be wired as a tune arm on top of champ (which has no
+    tune) — tune on, no newly enabled crop_classifier and the champion's
+    classifier kept (the same rule as loop.runner._route_detector_state)."""
+    if not axes.get("tune"):
+        return False
+    if champ.get("crop_classifier"):
+        return bool(axes.get("crop_classifier"))
+    return not axes.get("crop_classifier")
+
+
+def tune_first(history: list[dict], candidates: list[dict], *,
+               facts: DatasetFacts | None = None, disabled_axes=(),
+               disabled_values=None) -> list[dict]:
+    """One tune candidate if no tune request has reached tune wiring yet — otherwise [].
+
+    Training the detector on the dataset is the axis most likely to change the
+    result, yet planners tend to try the cheap inference axes first and reach it
+    only after several rounds, by which time earlier adoptions are often left
+    unused or dropped once tune lands. So it is measured at the first chance
+    even when the planner does not propose it — adoption is still the gate's.
+
+    candidates are this round's other candidates, after the shared filter — if
+    one of them would be measured as a tune arm, nothing is added. If a candidate
+    in history asked for tune and reached tune wiring (_reached_tune — measured,
+    tripwire, no wiring, error), it is not added again; a request dropped before
+    that (filters, an unmeasurable combination, the candidate cap, another axis's
+    empty material) does not count. Blocked cases (a disabled axis, too little
+    data to train — facts, a champion that already has tune) give [] too. A pure
+    function of history, so resume yields the same candidate."""
+    if "tune" in disabled_axes:
+        return []
+    champ = ((history[-1].get("champion") or {}).get("axes") if history else None) \
+        or BASELINE
+    if champ.get("tune") or True not in axis_values(facts).get("tune", ()):
+        return []
+    for e in history:
+        for c in e.get("candidates", []):
+            if ((c.get("requested_axes") or c.get("axes") or {}).get("tune")
+                    and _reached_tune(c)):
+                return []
+    if any(_measures_tune(merge_onto(champ, c.get("axes") or {}), champ)
+           for c in candidates):
+        return []
+    try:
+        axes = validate_axes(merge_onto(champ, {"tune": True}), facts=facts)
+    except ValueError:
+        return []
+    if uses_disabled_axes(axes, disabled_axes, disabled_values, base=champ):
+        return []
+    return [{"id": "tune_first", "axes": axes, "source": "rule",
+             "rationale": "no tune request has been measured yet — measured at the first chance "
+                          "(search.tune_first)"}]
 
 
 def propose(history: list[dict], diagnosis: dict, *,
