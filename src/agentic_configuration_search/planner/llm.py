@@ -40,8 +40,8 @@ ARTIFACT = "proposal.json"
 # contract as proposal.json
 REASK_ARTIFACT = "proposal_reask{k}.json"
 
-SYSTEM = ("You plan the next inference-setting experiments for an open-vocabulary "
-          "object detector. Answer with JSON only.")
+SYSTEM = ("You plan the next experiments for adapting an open-vocabulary object "
+          "detector to one dataset. Answer with JSON only.")
 
 SCHEMA = {
     "name": "proposal",
@@ -90,6 +90,11 @@ SCHEMA = {
 # current champion into the champion column of the axis board (planner.board)
 MAX_HISTORY = 3
 MAX_OLDER_LINES = 24     # cap on old rounds carried as one-line summaries (most recent first)
+# Error shift block — how many recent adoptions carry their diagnosis change (the
+# budget ladder's history window shrinks it further), and how many classes per
+# adoption (largest change first)
+MAX_SHIFT_ROUNDS = 3
+MAX_SHIFT_CLASSES = 5
 # Response cap — the schema bounds the response length (candidates ≤
 # max_candidates, rationale ≤ RATIONALE_MAX_CHARS characters, id ≤ 64) and this
 # is set above the longest English response (axes is a free object and is not
@@ -654,6 +659,7 @@ def _compact_history(history: list[dict], window: int = MAX_HISTORY) -> list[dic
     out = []
     # window=0 means "no history" — history[-0:] is the whole list in Python.
     start = max(len(history) - window, 0) if window > 0 else len(history)
+    last_grid = None
     for i in range(start, len(history)):
         e = history[i]
         d = e.get("decision", {})
@@ -693,7 +699,9 @@ def _compact_history(history: list[dict], window: int = MAX_HISTORY) -> list[dic
                 row["tiling_f"] = c["tiling_f"]      # best tiled vs untiled F — how far short
             if "neg_eta_used" in c:
                 row["neg_eta_used"] = c["neg_eta_used"]
-                row["neg_eta_grid"] = c.get("neg_eta_grid")
+                # the grid is search.neg_eta_grid, the same within a run — carried only when it changes
+                if c.get("neg_eta_grid") != last_grid:
+                    row["neg_eta_grid"] = last_grid = c.get("neg_eta_grid")
             if c.get("unused_axes"):
                 row["unused_axes"] = c["unused_axes"]
             if c.get("modality_f"):
@@ -804,6 +812,77 @@ CHAMPION_REQUEST = ("{} = the request that adopted the current champion (an axis
                     "dropped as skipped=\"champion_combo\")")
 
 
+def _adopted_label(history: list[dict], i: int) -> str:
+    """The adopted candidate of history[i] — "id (increment)". The increment is as
+    requested, relative to the champion at the start of that round (the same basis
+    as _compact_history)."""
+    e = history[i]
+    d = e.get("decision") or {}
+    start = ((history[i - 1].get("champion") or {}).get("axes") if i > 0
+             else None) or (e.get("champion") or {}).get("axes") or {}
+    row = next((c for c in e.get("candidates", []) if c.get("id") == d.get("id")), {})
+    delta = _delta_axes(row.get("requested_axes") or row.get("axes"), start)
+    return (f"{d.get('id')} ("
+            + (", ".join(kv(k, v) for k, v in sorted(delta.items())) or "-") + ")")
+
+
+def _moves(moved: dict) -> str:
+    """{kind: [before, after]} → "kind before->after, …" — largest change first."""
+    rows = sorted(moved.items(), key=lambda kv_: (-abs(kv_[1][1] - kv_[1][0]), kv_[0]))
+    return ", ".join(f"{_cell(k)} {b}->{a}" for k, (b, a) in rows)
+
+
+def _shift_lines(history: list[dict], changes: list[dict] | None, n: int) -> list[str]:
+    """Error shift block — the diagnosis change at the last n adoptions
+    (diagnose.delta). Per adoption, one line per split with the error-kind count
+    changes ("not comparable" when the image count changed) and one line of train
+    class changes (MAX_SHIFT_CLASSES classes). With nothing to carry, one "no
+    change by kind" line."""
+    if n <= 0 or not changes:
+        return []
+    index = {e.get("round"): i for i, e in enumerate(history)}
+    lines = []
+    for ch in changes[-n:]:
+        i = index.get(ch.get("round"))
+        if i is None:
+            continue
+        lines.append(f"R{ch['round']} adopted {_adopted_label(history, i)}:")
+        delta = ch.get("delta") or {}
+        body = []
+        for split in ("train", "test"):
+            name = "held_out" if split == "test" else split
+            if (delta.get(split) or {}).get("incomparable"):
+                body.append(f"- {name} not comparable (image count changed)")
+                continue
+            kinds = (delta.get(split) or {}).get("kinds") or {}
+            parts = [f"{side.upper()} " + _moves(kinds[side])
+                     for side in ("fn", "fp") if kinds.get(side)]
+            if parts:
+                body.append(f"- {name} " + "; ".join(parts))
+        classes = (delta.get("train") or {}).get("classes") or {}
+
+        def size(item):
+            row = item[1]
+            return -sum(abs(row[s][1] - row[s][0]) for s in ("fn", "fp") if s in row)
+        ranked = sorted(classes.items(), key=lambda it: (size(it), it[0]))
+        cells = []
+        for name, row in ranked[:MAX_SHIFT_CLASSES]:
+            bits = [f"{side.upper()} {row[side][0]}->{row[side][1]}"
+                    for side in ("fn", "fp") if side in row]
+            if "miss_rate" in row:
+                bits.append(f"miss {row['miss_rate'][0]:.3f}->{row['miss_rate'][1]:.3f}")
+            cells.append(f"{_cell(name)} " + ", ".join(bits))
+        if cells:
+            more = len(ranked) - len(cells)
+            body.append("- train classes: " + "; ".join(cells)
+                        + (f"; {more} more class{'es' if more != 1 else ''} changed"
+                           if more > 0 else ""))
+        # say so when there is nothing to carry — so an adoption that moved only
+        # held-out classes does not leave a bare header
+        lines += body or ["- no change in error counts by kind on either split"]
+    return lines
+
+
 def _older_lines(history: list[dict], window: int) -> list[str]:
     """Rounds outside the detailed window — one line per round (the adopted
     increment and Δ, or no adoption and the number of candidates)."""
@@ -819,16 +898,11 @@ def _older_lines(history: list[dict], window: int) -> list[str]:
                          f"{ch.get('micro_f_beta', 0.0):.4f}")
             continue
         evaluated = d.get("evaluated") or {}
-        start = ((history[i - 1].get("champion") or {}).get("axes") if i > 0
-                 else None) or ch.get("axes") or {}
         if d.get("adopted"):
-            row = next((c for c in cands if c.get("id") == d.get("id")), {})
-            delta = _delta_axes(row.get("requested_axes") or row.get("axes"), start)
             g = (evaluated.get(d.get("id")) or {}).get("gate") or {}
             lines.append(
-                f"R{e['round']}: adopted {d.get('id')} ("
-                + (", ".join(kv(k, v) for k, v in sorted(delta.items())) or "-")
-                + f") -> held-out micro F {ch.get('micro_f_beta', 0.0):.4f}"
+                f"R{e['round']}: adopted {_adopted_label(history, i)}"
+                + f" -> held-out micro F {ch.get('micro_f_beta', 0.0):.4f}"
                 + (f", gate delta {g['delta']:+.4f}" if g.get("delta") is not None else "")
                 + f"; {len({c.get('id') for c in cands})} candidates")
         else:
@@ -841,10 +915,12 @@ def _older_lines(history: list[dict], window: int) -> list[str]:
     return lines[-MAX_OLDER_LINES:]
 
 
-PROMPT = """A zero-shot detector is being adapted to one dataset by searching
-inference settings. **Objective: maximize micro F(beta) on a held-out
-split.** Each candidate changes axes of the current champion; the Axis board
-below lists every axis, the values you may set now and its record.
+PROMPT = """An open-vocabulary detector is being adapted to one dataset by searching
+settings: inference axes (prompts, negatives, tiling) and trained axes
+(rescorer, tune = fine-tuning the detector, crop_classifier). **Objective:
+maximize micro F(beta) on a held-out split.** Each candidate changes axes of the
+current champion; the Axis board below lists every axis, the values you may set
+now and its record.
 
 Hard constraints (a candidate breaking one is dropped without evaluation):
 {constraints}
@@ -865,18 +941,15 @@ Rules:
   champion is "clearly-lost": its variants (another k, or the value combined
   with other axes) are not blocked but prescreened (see the Axis board), so
   propose one only with a concrete reason it should behave differently.
-{tiling_rule}- While some axis on the Axis board is "never tried in this run" (axes that cannot
-  be proposed alone right now say "not tried" instead), prefer one of them over
-  another variant of an already-tried value, unless the diagnosis
-  gives a concrete reason for the variant. Re-measuring an axis marked
-  "{not_retried}" is not such a variant: its last result came from another champion.
-- An axis the Axis board marks "{not_retried}" last failed under an earlier
-  champion; the champion has changed since, so its result may differ now
-  (detector-state axes react to upstream changes). Prefer re-proposing one of them
-  over repeating an axis that was left unused.
+{tiling_rule}- Unless the diagnosis gives a concrete reason otherwise, prefer an axis the Axis
+  board marks "never tried in this run" (axes that cannot be proposed alone right
+  now say "not tried" instead) or "{not_retried}" over another variant of an
+  already-tried value, and any of these over repeating an axis that was left unused.
+  A "{not_retried}" axis last failed under an earlier champion; its result may
+  differ now (detector-state axes react to upstream changes).
 - Always propose at least one candidate. The run stops on its own once rounds stop
   improving, so when nothing looks clearly promising, propose the most informative
-  remaining change (an axis "{not_retried}", then one "never tried in this run").
+  remaining change.
 
 ## Budget
 {budget}
@@ -894,7 +967,7 @@ results; expected_gain is what the planner predicted; reason says why a skipped
 candidate was dropped):
 {history}
 {glossary}
-{older}
+{older}{shift}
 ## Diagnosis digest
 {error_kinds}
 Error kinds this round (train + held-out) and the axes you can propose now for them.
@@ -916,6 +989,18 @@ the champion, e.g. 0.01), "cost_min" (expected minutes, from the min column of t
 Axis board),
 "differs" (for a candidate containing a clearly-lost value: what is different
 this time; otherwise "") and a short "rationale"."""
+
+# how the recent adoptions changed the error mix — the F before and after alone
+# does not show what was fixed and what was broken (diagnose.delta)
+SHIFT_BLOCK = """## Error shift at recent adoptions
+How each recent champion change moved the error counts (before->after; each
+champion counted at its own thresholds; held_out is aggregate-only, classes are
+train). Use it to see what an adopted axis fixed and what it made worse, and to
+pick an axis for the errors that remain. After an axis that trains on the train
+split (tune, rescorer, crop_classifier) the train counts are partly measured on
+its own training data and look better than they are; trust held_out there.
+{lines}
+"""
 
 # carried in the Rules only when tiling is not disabled — what a grid means, its
 # cost and how to pick the first grid
@@ -964,7 +1049,8 @@ GLOSSARY = (
                  "closest_text_margin is the smallest F gap among the classes text won — "
                  "small means another exemplar_base_k or fn_arm may flip a class."),
     ("neg_eta_used", "neg_eta_used / neg_eta_grid: the suppression IoU thresholds the "
-                     "screen picked (lower = stronger) and the thresholds tried — picks "
+                     "screen picked (lower = stronger) and the thresholds tried (the grid "
+                     "is listed once and stays the same until listed again) — picks "
                      "at the low end of the grid mean more negatives (raise "
                      "visual_negative_k) may help; picks at the high end mean a larger k "
                      "will not help either."),
@@ -1096,7 +1182,8 @@ class LLMPlanner:
                  budget: dict | None = None, prescreen: dict | None = None,
                  retire_after: int | None = None,
                  min_delta: float = GateCfg().min_delta,
-                 margin: float = GateCfg().margin):
+                 margin: float = GateCfg().margin,
+                 changes: list[dict] | None = None):
         self.chat = chat
         self.min_delta = min_delta             # gate.min_delta — the prompt's adoption rule
         self.margin = margin                   # gate.margin — what the lower bound must clear
@@ -1127,6 +1214,10 @@ class LLMPlanner:
         # search.axis_retire_after — the consecutive failures that make an axis OFF.
         # None records only (it must be the same value the runner enforces)
         self.retire_after = retire_after
+        # the diagnosis change at each recent adoption — [{"round", "id", "delta"}]
+        # (loop.runner.diagnosis_changes, diagnose.delta). Without it the Error
+        # shift block is left out
+        self.changes = list(changes or [])
 
     def _sanitize(self, raw, max_candidates: int, dropped: list, champion: dict) -> list[dict]:
         return sanitize_candidates(raw, max_candidates=max_candidates, dropped=dropped,
@@ -1241,7 +1332,8 @@ class LLMPlanner:
                                  sorted(_delta_axes(c["axes"], champion).items()))
                        for c in carried]
         board = board_lines(history, values, status, disabled=self.disabled_axes,
-                            banned=banned, facts=self.facts, prescreen=self.prescreen)
+                            banned=banned, facts=self.facts, prescreen=self.prescreen,
+                            queued={x for x in carry_lines if ", " not in x})
         board.append(_retire_line(status))
         board.append(_combos_line(history))
         if carry_lines:
@@ -1269,6 +1361,9 @@ class LLMPlanner:
         def build(window: int, samples: str = "full") -> list[dict]:
             diag_text = diag_text_by[samples]
             older = _older_lines(history, window)
+            # the diagnosis change at adoptions shrinks with the detailed history —
+            # with a window of 0 it is not carried
+            shift = _shift_lines(history, self.changes, min(window, MAX_SHIFT_ROUNDS))
             hist_rows = _compact_history(history, window)
             hist_json = json.dumps(hist_rows, ensure_ascii=False, default=str)
             return [
@@ -1286,6 +1381,7 @@ class LLMPlanner:
                     margin=self.margin,
                     older=("Earlier rounds, one line each:\n" + "\n".join(older) + "\n"
                            if older else ""),
+                    shift=(SHIFT_BLOCK.format(lines="\n".join(shift)) if shift else ""),
                     error_kinds=ERROR_KINDS,
                     digest="\n".join(digest) or "- (no errors observed)",
                     small_block=small,

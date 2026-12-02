@@ -35,6 +35,7 @@ from ..config import Config, config_from_dict
 from ..core.coco import normalize_aliases
 from ..core.data import Dataset, load_dataset, prescreen_subset, subset_split
 from ..diagnose import describe, residual, story
+from ..diagnose.delta import diagnosis_delta
 from ..diagnose.errors import diagnose, size_profile
 from ..eval.evaluate import evaluate_on_holdout, gate
 from ..eval.runner import chosen_groups, infer_for_groups, setting_records
@@ -49,7 +50,7 @@ from ..planner.deterministic import tried_combos
 from ..planner.gates import tiling_gate, tiling_shortfall
 from ..planner.axes import (AXES, BASELINE, DatasetFacts, effective_disabled,
                             sanitize_candidates)
-from ..planner.llm import CONTEXT_MARGIN, OUTPUT_MAX_TOKENS, LLMPlanner
+from ..planner.llm import CONTEXT_MARGIN, MAX_SHIFT_ROUNDS, OUTPUT_MAX_TOKENS, LLMPlanner
 from ..planner.ledger import champion_requests, lost_values, variant_of
 from . import adapt_round, rescore, tune_round
 from .materialize import materialize
@@ -59,6 +60,40 @@ log = logging.getLogger(__name__)
 # Round diagnosis artifacts — file names as before (diagnosis_test is the legacy
 # name of the holdout diagnosis)
 DIAG_FILES = ("diagnosis_train.json", "diagnosis_test.json")
+
+
+def diagnosis_changes(out_dir: Path, history: list[dict],
+                      limit: int = MAX_SHIFT_ROUNDS) -> list[dict]:
+    """How the diagnosis changed at each adoption — the most recent `limit`, oldest
+    first, [{"round", "id", "delta"}] (the planner prompt's Error shift block).
+
+    Before the adoption is that round directory's diagnosis (the champion at the
+    start of the round); after it is the next round directory's (the new
+    champion). Called just before running round r, the "after" of round r−1's
+    adoption is round r's diagnosis, already written. An adoption missing either
+    side (a round that stopped before diagnosing) is left out. Adoptions that
+    changed nothing are carried too — "adopted, yet the error mix stayed" is
+    evidence as well."""
+    if limit <= 0:
+        return []
+    rounds = Path(out_dir) / "rounds"
+    out = []
+    for e in history:
+        d = e.get("decision") or {}
+        r = e.get("round") or 0
+        if r < 1 or not d.get("adopted"):
+            continue
+        sides = []
+        for rr in (r, r + 1):
+            files = [rounds / f"round_{rr:03d}" / name for name in DIAG_FILES]
+            if not all(f.exists() for f in files):
+                break
+            sides.append({"train": json.loads(files[0].read_text()),
+                          "test": json.loads(files[1].read_text())})
+        if len(sides) == 2:
+            out.append({"round": r, "id": d.get("id"),
+                        "delta": diagnosis_delta(*sides)})
+    return out[-limit:]
 DIAG_KEY = "diagnosis_key.json"       # fingerprint of the diagnosis inputs — the next round reuses it if equal
 FINAL_DIR = "final"                   # the final champion's diagnosis at the end of the run — rounds/final/
 RESIDUAL = "residual.json"            # structure of residual misses (report only, diagnose.residual)
@@ -689,6 +724,7 @@ class Loop:
                           tiling_tp_quantile=self.cfg.search.tiling_tp_quantile,
                           tiling_tp_min=self.cfg.search.tiling_tp_min,
                           budget=getattr(self, "_budget", None),
+                          changes=getattr(self, "_changes", None),
                           prescreen=self._prescreen_info(),
                           retire_after=self.cfg.search.axis_retire_after,
                           min_delta=self.cfg.gate.min_delta,
@@ -730,7 +766,12 @@ class Loop:
         # below still applies)
         carried = deterministic.carryover(history, disabled,
                                           self.disabled_values, facts=self._facts())
-        fresh, dropped = self._filter(proposal["candidates"] + humans + carried,
+        # if nobody has asked for tune yet, the loop adds a tune candidate (search.tune_first)
+        rule = (deterministic.tune_first(
+            history, proposal["candidates"] + humans + carried, facts=self._facts(),
+            disabled_axes=disabled, disabled_values=self.disabled_values)
+            if self.cfg.search.tune_first else [])
+        fresh, dropped = self._filter(proposal["candidates"] + humans + carried + rule,
                                       history)
         # merge with planner-stage drops (invalid_axes etc.) — overwriting would
         # erase candidates discarded by sanitization from history.
@@ -1329,6 +1370,9 @@ class Loop:
         # thresholds)
         self._diag_train = diagnosis.get("train")
         self._crop_notes(diagnosis, rd)      # merge VLM notes (diagnostic signal only)
+        # the planner prompt's Error shift — the diagnosis change at each recent
+        # adoption (after this round's diagnosis is written)
+        self._changes = diagnosis_changes(self.out_dir, history)
         proposal = _with_round_ids(self._propose(history, diagnosis, rd), r, set())
         # served_* is what the detector has loaded right now — detector-state
         # candidates swap it in turn

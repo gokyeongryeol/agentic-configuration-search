@@ -278,6 +278,11 @@ class SearchCfg:
     # deterministic planner is the A/B control and stays as is). null = off
     # (the record is still carried in the prompt)
     axis_retire_after: int | None = 2
+    # if nobody in the run has asked for tune yet, the loop adds one tune candidate
+    # (planner.deterministic.tune_first) — training the detector is the axis most
+    # likely to change the result, while planners tend to try the cheap axes first.
+    # Applies to every planner. false = off
+    tune_first: bool = True
 
 
 @dataclass(frozen=True)

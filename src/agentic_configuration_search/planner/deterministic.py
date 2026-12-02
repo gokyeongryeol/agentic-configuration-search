@@ -7,8 +7,8 @@ cause→remedy mapping.
 
 from __future__ import annotations
 
-from .axes import (BASELINE, TILING_GRIDS, DatasetFacts, merge_onto, uses_disabled_axes,
-                   validate_axes)
+from .axes import (BASELINE, TILING_GRIDS, DatasetFacts, axis_values, merge_onto,
+                   uses_disabled_axes, validate_axes)
 from .gates import tiling_gate
 
 # Error kind → (axis, value) pairs that can address it, most promising first.
@@ -166,6 +166,45 @@ def carryover(history: list[dict], disabled_axes=(), disabled_values=None, *,
                     "rationale": f"passed the gate in round {last.get('round')} but lost "
                                  "to the adopted candidate — carried onto the new champion"})
     return out
+
+
+def tune_first(history: list[dict], candidates: list[dict], *,
+               facts: DatasetFacts | None = None, disabled_axes=(),
+               disabled_values=None) -> list[dict]:
+    """One tune candidate if nobody has asked for tune yet — otherwise [].
+
+    Training the detector on the dataset is the axis most likely to change the
+    result, yet planners tend to try the cheap inference axes first and reach it
+    only after several rounds, by which time earlier adoptions are often left
+    unused or dropped once tune lands. So it is measured at the first chance
+    even when the planner does not propose it — adoption is still the gate's.
+
+    candidates are this round's other candidates — if one of them turns tune on,
+    nothing is added. If any candidate in history asked for tune (whatever its
+    outcome), it is not added again. Blocked cases (a disabled axis, too little
+    data to train — facts, a champion that already has tune) give [] too. A pure
+    function of history, so resume yields the same candidate."""
+    if "tune" in disabled_axes:
+        return []
+    champ = ((history[-1].get("champion") or {}).get("axes") if history else None) \
+        or BASELINE
+    if champ.get("tune") or True not in axis_values(facts).get("tune", ()):
+        return []
+    for e in history:
+        for c in e.get("candidates", []):
+            if (c.get("requested_axes") or c.get("axes") or {}).get("tune"):
+                return []
+    if any((c.get("axes") or {}).get("tune") for c in candidates):
+        return []
+    try:
+        axes = validate_axes(merge_onto(champ, {"tune": True}), facts=facts)
+    except ValueError:
+        return []
+    if uses_disabled_axes(axes, disabled_axes, disabled_values, base=champ):
+        return []
+    return [{"id": "tune_first", "axes": axes, "source": "rule",
+             "rationale": "nobody has asked for tune yet — measured at the first chance "
+                          "(search.tune_first)"}]
 
 
 def propose(history: list[dict], diagnosis: dict, *,

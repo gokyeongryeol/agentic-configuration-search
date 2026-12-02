@@ -331,8 +331,9 @@ def test_board_marks_axes_never_tried_in_the_run():
         assert axis in never, axis
     for axis in ("tiling", "exemplar", "alias"):
         assert axis not in never, axis
-    assert ("prefer one of them over another variant of an already-tried value"
-            in " ".join(p.split()))
+    assert ('"never tried in this run" (axes that cannot be proposed alone right now say '
+            '"not tried" instead) or "not retried under this champion" over another variant '
+            "of an already-tried value" in " ".join(p.split()))
 
 
 def test_board_status_for_disabled_blocked_and_champion_on_axes():
@@ -944,3 +945,58 @@ def test_prompt_states_the_gate_margin():
     text = _prompt(_history(), margin=0.002, min_delta=0.0)
     assert "clears 0.002" in text and "gate_ci_lo below 0.002" in text
     assert "positive and at least 0" in text
+
+
+def test_history_lists_the_negative_grid_once():
+    """neg_eta_grid is the same within a run — carried on a row only when it changes."""
+    from agentic_configuration_search.planner.llm import _compact_history
+    hist = _history()
+    for c in hist[2]["candidates"] + hist[3]["candidates"]:
+        c.update(neg_eta_used=[0.5], neg_eta_grid=[0.25, 0.5, 0.75])
+    rows = [c for e in _compact_history(hist) for c in e["candidates"]
+            if "neg_eta_used" in c]
+    assert [("neg_eta_grid" in c) for c in rows] == [True] + [False] * (len(rows) - 1)
+
+
+def test_board_marks_values_already_tried_alone():
+    """A value whose setting (champion plus only that value) was already measured —
+    if the board only says it may be proposed, the planner re-proposes it "to see
+    again" (dropped as combo_tried). Evaluation is deterministic."""
+    p = _prompt(_history())
+    assert _brow(p, "alias")["propose"] == "vlm (tried alone)"
+    assert "(tried alone)" not in _brow(p, "rescorer")["propose"]
+    board = _board(p)
+    assert '"(tried alone)"' in board and "deterministic" in board
+    assert "propose it only combined with another change" in _brow(p, "alias")["note"]
+
+
+def test_board_marks_values_queued_this_round():
+    """A carried candidate's value — with the carry block alone the planner saw
+    "true" on the board and proposed the same candidate again (carried_duplicate).
+    The board marks that value."""
+    from agentic_configuration_search.planner.axes import axis_values
+    from agentic_configuration_search.planner.axis_status import axis_status
+    from agentic_configuration_search.planner.board import board_lines
+    h = _history()
+    lines = board_lines(h, axis_values(), axis_status(h, 2), queued={"rescorer=true"})
+    row = next(l for l in lines if l.startswith("rescorer | "))
+    assert row.split(" | ")[2] == "true (queued)"
+    assert any('"(queued)"' in l for l in lines)
+
+
+def test_board_does_not_mark_a_value_whose_only_try_errored():
+    """A first try that ended in a transient error is not a measurement — the filter
+    allows it ERROR_RETRIES (1) more time (tried_combos)."""
+    h = _history()
+    h[3]["candidates"].append(_row("rs", rescorer=True, champ={"exemplar": "base"},
+                                   skipped="error"))
+    assert "(tried alone)" not in _brow(_prompt(h), "rescorer")["propose"]
+
+
+def test_board_marks_a_value_once_its_error_retries_are_spent():
+    """From the second error on the filter blocks it (ERROR_RETRIES=1) — the board marks it by the same rule."""
+    h = _history()
+    for cid in ("rs", "rs2"):
+        h[3]["candidates"].append(_row(cid, rescorer=True, champ={"exemplar": "base"},
+                                       skipped="error"))
+    assert _brow(_prompt(h), "rescorer")["propose"] == "true (tried alone)"

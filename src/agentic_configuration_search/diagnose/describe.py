@@ -71,8 +71,8 @@ def notes_schema(n: int) -> dict:
 # missing, crops of that kind go out with no definition
 SYSTEM = (
     "You look at crops from an object detector's error analysis. For each crop, "
-    "write one short sentence: what the region actually shows, then the most "
-    "likely visual cause of the error (e.g. reflection, look-alike object, "
+    "write one sentence of at most 30 words: what the region actually shows, then "
+    "the most likely visual cause of the error (e.g. reflection, look-alike object, "
     "occlusion, unusual viewpoint, tiny or blurry object).\n"
     "Each crop is labelled with its error kind:\n"
     "- background = a false positive on a region with no object of interest\n"
