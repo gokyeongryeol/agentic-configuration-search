@@ -15,7 +15,7 @@ beta: 1.0
 # LLM planner prompt only (the deterministic planner ignores it). With "" the prompt has no such block.
 # The prompt is English, so write it in English (the planner logs a warning on non-English text).
 dataset_notes: ""
-# Execution randomness seed — material-mining sampling, tune, crop classifier training, gate bootstrap.
+# Execution randomness seed — material-mining sampling, tune training, gate bootstrap (the crop classifier worker uses its own fixed seed).
 # Kept separate from split.seed (split boundaries), so search variance can be measured
 # by varying only this value with fit_train/fit_dev fixed.
 run_seed: 0
@@ -158,9 +158,9 @@ tune:                                     # full fine-tune (backbone, neck, head
   grad_accum_steps: 1                     # gradient accumulation (effective batch = batch_size × this)
   lr: 0.001                               # AdamW lr0 (the worker pins optimizer=AdamW)
   backbone_lr_scale: 0.1                  # backbone lr multiplier — the backbone is fine-tuned too, so its pretrained features move less (1.0 = same lr)
-  warmup_ratio: 0.05                      # warmup as a fraction of the total optimizer steps. null = the trainer's default
+  warmup_ratio: 0.05                      # warmup as a fraction of the training length (in batches). null = the trainer's default
   lr_scheduler: cosine                    # cosine | linear
-  dataloader_workers: 2                   # speed only
+  dataloader_workers: 2                   # loader workers — changes only the augmentation random stream, not the recipe; not in the reuse key
   device: "cuda:0"                        # keep off the shared vLLM planner GPU (planner.launch.gpu)
 
 diagnose:                                 # FP/FN diagnosis criteria

@@ -84,7 +84,8 @@ EXPANDABLE = "expandable_segments:True"
 
 # cfg.tune fields that change the training output — part of the reuse key
 # (train_key). The λ grid, margin and min_images (post-training verdict),
-# device (placement) and dataloader_workers (speed only) are left out. epochs
+# device (placement) and dataloader_workers (only the augmentation random stream,
+# like GPU nondeterminism — not the recipe) are left out on purpose. epochs
 # sets the training length only when max_train_steps is null, so it is in the
 # key only then
 TRAIN_FIELDS = ("batch_size", "grad_accum_steps", "lr", "backbone_lr_scale",
@@ -142,9 +143,11 @@ def schedule(lo, n_images: int) -> dict:
     across epoch boundaries, so the run takes floor(epochs × batches /
     grad_accum_steps) optimizer steps. epochs = ceil(max_train_steps ×
     grad_accum_steps / batches) — training runs at least the budget, rounded up
-    to the epoch. With max_train_steps null, `epochs` is the length. warmup_ratio
-    is a fraction of the total optimizer steps, handed to the trainer as epochs
-    (None = the trainer's default warmup)."""
+    to the epoch. `steps` is exact with grad_accum_steps 1 and a lower bound
+    otherwise: during warmup the trainer ramps the accumulation up from 1, so it
+    steps more often. With max_train_steps null, `epochs` is the length.
+    warmup_ratio is a fraction of the training length in batches, handed to the
+    trainer as epochs (None = the trainer's default warmup)."""
     batches = max(1, math.ceil(int(n_images) / int(lo.batch_size)))
     accum = int(lo.grad_accum_steps)
     if lo.max_train_steps is not None:
@@ -195,7 +198,7 @@ def train_tune(cfg, *, fit_train, ontology, base_weights: Path, out_dir: Path,
         cmd += ["--warmup-epochs", f"{plan['warmup_epochs']:.6g}"]
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    log.info("yoloe tune training: %d images, epochs=%d (~%d optimizer steps), "
+    log.info("yoloe tune training: %d images, epochs=%d (at least %d optimizer steps), "
              "device=%s (log: %s)", len(fit_train.images), plan["epochs"],
              plan["steps"], lo.device, log_path)
     env = {**os.environ}

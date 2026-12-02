@@ -15,9 +15,8 @@ hyperparameters — fitting.tune.train_key) do not depend on the champion, so
 they are the same throughout a run. When the runner passes cache_dir
 (`<run>/tune_cache/`), a tuned delta with the same key is reused and later
 tune candidates (carried ones included) skip training, only rebuilding the λ
-arm descriptors and re-scoring them (_train_or_reuse). The crop classifier is
-not reused — its training crops are mined from the current setting's FPs and
-change with the champion (loop.adapt_round).
+arm descriptors and re-scoring them (_train_or_reuse). The crop classifier
+keeps its own run cache (loop.adapt_round, `<run>/classifier_cache/`).
 """
 
 from __future__ import annotations

@@ -428,7 +428,7 @@ def test_train_key_always_holds_the_recipe(dataset_root):
                       ontology=ds.ontology, base_weights=Path("b.pt"), seed=0)
     base = train_key(_tune_cfg_full(dataset_root), fit_train=ds.fit_train,
                      ontology=ds.ontology, base_weights=Path("b.pt"), seed=0)
-    assert other == base                       # speed-only knob does not split the cache
+    assert other == base                       # loader workers do not split the cache
 
 
 def _tune_cfg_full(root, **tune):
