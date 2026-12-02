@@ -1,7 +1,7 @@
 """tune training reuse — within a run, equal training inputs reuse the tuned delta.
 
-Why: retraining for every tune candidate cost one validation
-run 8 trainings (~232 min). The training inputs (fit_train GT, base weights,
+Why: retraining for every tune candidate repeats the most expensive step of the
+round. The training inputs (fit_train GT, base weights,
 seed, training hyperparameters) do not depend on the champion within a run —
 training always starts from the base weights. So the tuned delta is cached per
 run, and later tune candidates rebuild the λ arm descriptors and re-score them
