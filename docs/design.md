@@ -123,7 +123,7 @@ line) that equals the baseline behavior exactly.
 | `rescorer` — Score calibration | `false`: detection scores as-is<br>`true`: a discriminator recalibrates scores. The per-class mixing weight α_c is chosen on fit_dev from `rescorer.alphas` (0, 0.1, 0.25, 0.5, 1, 2, 3, 4), and is non-zero only when the gain exceeds `rescorer.margin` (α_c = 0 is the original score) |
 | `crop_classifier` — Re-classification | `false`: detected classes as-is<br>`true`: a SigLIP2+LoRA classifier gives class probabilities per detection box, blended with λ ∈ `crop_classifier.lambdas` (0, 0.25, 0.5, 0.75, 1): class = foreground argmax c*, score = s^(1−λ)·p(c*)^λ. λ = 0 is relabel-only (scores unchanged); a box whose argmax is background is not dropped — its score goes down and the per-class thresholds decide. Trained once per run (`<run>/classifier_cache/`, `crop_classifier.reuse`); each proposal re-scores only the λ grid on the current champion. Training uses every crop for a fixed length (the worker constant `EPOCHS` epochs, or `crop_classifier.max_steps` steps when set) with no validation split or early stopping, and keeps the last weights |
 | `tune` — Detector fine-tune | `false`: base weights<br>`true`: fully fine-tunes the YOLOE detector (backbone, neck and head — preset `bb-ft_neck-ft_head-ft`, the backbone at lr × `tune.backbone_lr_scale`) on fit_train and interpolates with the base over `tune.lambdas` (0, 0.25, 0.5, 0.75, 1) — λ = 0 is the base. Not searched when fit_train has fewer than `tune.min_images` (20) images. Training runs a fixed length (`tune.max_train_steps`, 2500 optimizer steps) to the end with no early stopping and keeps the last weights (recipe below). On disk a candidate keeps only one small descriptor JSON per λ > 0 arm; the tuned delta (`tuned.pt` — only the tensors training changed) lives in the run's training cache `tune_cache/<digest>/` — arms are interpolated in memory, λ = 0 is the base itself, and the trainer's full-model checkpoints are deleted after training. Training runs once per run: its inputs (fit_train and ontology content, base weights path, `run_seed`, the preset and the recipe fields that change the result — `fitting.tune.TRAIN_FIELDS`, plus `tune.epochs` when `max_train_steps` is null) do not depend on the champion, so later tune candidates (same round, carried, later rounds, after resume) rebuild the arms from the cached delta and re-score them, recording `delta_reused` ({tune: {round, id}}). An entry counts only once its `key.json` is written after training; one without it is retrained. The crop classifier keeps its own run cache (`classifier_cache/`, see its row) |
-| `tiling` — Tiling | `false`: full image only<br>g ∈ {2, 3, 4}: a config that also infers the image as g×g tiles and merges (by default with SAHI GreedyNMM: only detections scoring ≥ `search.tiling_merge_min_score` (0.3) are merged, and those below it are kept minus the ones overlapping a merged result — `search.tiling_merge` also offers `nmm` and `nms`). Zoom (g−1)(1−overlap)+1 (at overlap 0.5, g=2 is 1.5×, g=3 is 2×), 1+g² forwards per image per pass. The planner picks the first grid from the missed_small sizes and the TP sizes the champion already detects (s*). If grid g went unused under the current champion, grids ≥ g are rejected as `tiling_blocked` until the champion changes (raising is only recommended, not enforced). Exception: if g lost to no tiling on fit_dev only within noise (one-sided paired-bootstrap upper bound `tiling_f.gap_ub` ≥ 0) and fell short on zoom (for the median m of the class with the most missed_small, m·zoom(g) < s* ≤ m·zoom(g+1), s* = the `search.tiling_tp_quantile` quantile of that class's champion TP sizes — m and s* are both train sizes counted at the champion's fit_dev screen thresholds, so holdout plays no part; with fewer than `search.tiling_tp_min` TPs there is no verdict), g+1 is opened — once, until a g+1 reaches screen (several g+1 candidates in the same proposal all pass). Grids ≥ `screen.prescreen_min_grid` (2) are first screened on a fit_dev subset |
+| `tiling` — Tiling | `false`: full image only<br>g ∈ {2, 3, 4}: a config that also infers the image as g×g tiles and merges (by default with SAHI GreedyNMM: only detections scoring ≥ `search.tiling_merge_min_score` (0.3) are merged, and those below it are kept minus the ones overlapping a merged result — `search.tiling_merge` also offers `nmm` and `nms`). Zoom (g−1)(1−overlap)+1 (at overlap 0.5, g=2 is 1.5×, g=3 is 2×), 1+g² forwards per image per pass. The planner picks the first grid from the small-object miss sizes (missed_small and small class_off) and the TP sizes the champion already detects (s*). If grid g went unused under the current champion, grids ≥ g are rejected as `tiling_blocked` until the champion changes (raising is only recommended, not enforced). Exception: if g lost to no tiling on fit_dev only within noise (one-sided paired-bootstrap upper bound `tiling_f.gap_ub` ≥ 0) and fell short on zoom (for the median m of the class with the most missed_small, m·zoom(g) < s* ≤ m·zoom(g+1), s* = the `search.tiling_tp_quantile` quantile of that class's champion TP sizes — m and s* are both train sizes counted at the champion's fit_dev screen thresholds, so holdout plays no part; with fewer than `search.tiling_tp_min` TPs there is no verdict), g+1 is opened — once, until a g+1 reaches screen (several g+1 candidates in the same proposal all pass). Grids ≥ `screen.prescreen_min_grid` (2) are first screened on a fit_dev subset |
 
 An axis that is on may still go unused by the setting — screen picks whichever
 is better on fit_dev (exemplar against text prompts per class, tiling against
@@ -458,10 +458,19 @@ planner's input for the same round.
 
 ## Diagnosis and planner
 
-- Every round classifies train and holdout errors into eight causes (missed,
-  missed_small, below_threshold, class_confusion, localization, background,
-  duplicate, tiling_artifact — the keys of `planner.deterministic.REMEDY`);
-  this is the planner's only input. Holdout is exposed as aggregates only.
+- Every round classifies train and holdout errors into nine causes (missed,
+  missed_small, below_threshold, class_off, class_confusion, localization,
+  background, duplicate, tiling_artifact — the keys of
+  `planner.deterministic.REMEDY`); this is the planner's only input. Holdout is
+  exposed as aggregates only.
+- **class_off** is every GT of a class whose τ is `OFF_THRESHOLD` (turned off by
+  the τ_c rule). It is not below_threshold even with a detection under the
+  threshold: lowering the threshold does not bring it back, better scores or
+  detection of the class do. Its remedies chain the below_threshold, missed and
+  missed_small ones in that order. A small one carries `small` and counts with
+  missed_small in the planner's small-object miss size distribution
+  (`core.metrics.small_miss`). It is left out of the gate's near-miss material
+  (`size_profile`): a class turned off has no TPs, so s* cannot be computed.
 - Candidate axes are read as an increment over the current champion. The LLM
   planner and human candidates list only the axes they change; omitted axes
   keep the champion's value (turning one off takes its off value — `"none"` for
@@ -547,7 +556,7 @@ planner's input for the same round.
   champion, tiling grids at or below the champion's or folded, and
   visual_negatives without an exemplar champion. A cause whose remedies are all
   left out says "no axis to propose now"; only a cause with no remedy at all is
-  "not addressable by a setting") → the missed-small block (only when a grid
+  "not addressable by a setting") → the small-object miss block (missed_small and small class_off; only when a grid
   larger than the champion's can be proposed, listing those grids) → error
   detail tables (per-class aggregates per split — gt, miss rate, FN and FP by
   cause — and train error samples — cause, class, score or size, box size, crop
@@ -784,8 +793,9 @@ glossary appendix at the end. Its material
   numbered only for photos actually drawn. A photo that cannot be opened drops
   only that photo.
 - The data suggestions split the remaining errors into "more photos are likely
-  to reduce" (not seen, too small to see, background taken for an object, taken
-  for another kind), "a decision-rule problem" (low confidence, duplicates, tile
+  to reduce" (not seen, too small to see, a kind left out of the results,
+  background taken for an object, taken for another kind — the misses among them
+  are `story.DATA_FN_KINDS`; a kind left out also gets its own line), "a decision-rule problem" (low confidence, duplicates, tile
   fragments) and "check found areas and label rules" (area off target). If the
   first is under 30% of the remaining errors, the decision rule and label rules
   come first. The number of photos needed is not stated — no learning curve is

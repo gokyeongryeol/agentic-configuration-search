@@ -271,7 +271,7 @@ class SearchCfg:
     # (diagnose.errors.size_profile), s* ("objects this small are already
     # detected") is this quantile of the TP sizes of the class with the most
     # missed_small. With fewer TPs than tiling_tp_min in that class the exception
-    # is not judged. The first-grid hint (the prompt's missed-small block) shows
+    # is not judged. The first-grid hint (the prompt's small-object miss block) shows
     # the same s*.
     tiling_tp_quantile: float = 0.1
     tiling_tp_min: int = 20

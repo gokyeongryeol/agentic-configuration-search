@@ -99,5 +99,7 @@ def size_profile(floor_records: list[dict], thresholds: dict[int, float], ontolo
         return {k: sorted(v) for k, v in sorted(out.items())}
     return {"thresholds": "fit_dev",
             "tp": _by_class(raw["tp"]),
-            "missed_small": _by_class(r for r in raw["fn"]
-                                      if r["kind"] == "missed_small")}
+            # class_off is left out — a class turned off has no TP, so it cannot give
+            # s*; with the most misses, tp_floor would pick it and shut the near-miss
+            # exception for every class
+            "missed_small": _by_class(r for r in raw["fn"] if r["kind"] == "missed_small")}

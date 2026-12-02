@@ -530,3 +530,30 @@ def test_shortfall_does_not_depend_on_holdout_thresholds(big_root, tmp_path,  # 
     assert va[0][3]["shortfall"] is True                    # the exception actually triggers
     assert va[1][1] != "tiling_blocked"                     # g+1 opened
     assert va == vb
+
+
+def test_a_class_turned_off_does_not_take_the_near_miss_class():
+    """A class turned off (no TP) is left out of size_profile's missed_small — with it,
+    tp_floor would pick that class (the most misses), give no s* and shut the
+    exception for the classes that are on as well."""
+    from tests.test_diagnose import IOU, ONTO
+    from agentic_configuration_search.core.metrics import OFF_THRESHOLD
+    from agentic_configuration_search.diagnose.errors import size_profile
+    from agentic_configuration_search.planner.gates import tp_floor
+
+    off, on = ONTO.classes[0], ONTO.classes[1]
+    recs = []
+    for i in range(30):                                  # class on: 30 TP, 2 small misses
+        gts = [{"box": [0, 0, 20, 20], "category_id": on.id}]
+        dets = [{"box": [0, 0, 20, 20], "score": 0.9, "category_id": on.id}]
+        if i < 2:
+            gts.append({"box": [50, 50, 52, 52], "category_id": on.id})
+        if i < 5:                                         # class off: 5 small GT
+            gts.append({"box": [80, 80, 82, 82], "category_id": off.id})
+            dets.append({"box": [80, 80, 82, 82], "score": 0.3, "category_id": off.id})
+        recs.append({"file": f"{i}.png", "width": 100, "height": 100,
+                     "detections": dets, "gts": gts})
+    prof = size_profile(recs, {on.id: 0.5, off.id: OFF_THRESHOLD}, ONTO, iou_thr=IOU)
+    assert set(prof["missed_small"]) == {on.name}
+    floor = tp_floor({"tiling_sizes": prof}, quantile=0.1, tp_min=20)
+    assert floor["class"] == on.name and floor["available"] is True

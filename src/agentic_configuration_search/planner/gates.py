@@ -23,8 +23,8 @@ whose settings fall back to no tiling. So that one case is blocked in code:
   the same proposal all pass. g+2 and up stay closed, and no candidate is
   created or injected.
 
-The first grid is not blocked — the planner picks it from the missed-small
-sizes. Raising past a grid that was used and helped is only recommended by the
+The first grid is not blocked — the planner picks it from the small-object
+miss sizes (missed_small and small class_off). Raising past a grid that was used and helped is only recommended by the
 prompt, not enforced.
 
 **Only evidence under the current champion counts** (start over when it
@@ -65,7 +65,7 @@ def under_champion(history: list[dict]) -> list[dict]:
 
 def _q(sizes: list[float], p: float) -> float:
     """Lower p quantile of a sorted list — the same convention as the prompt's
-    missed-small block."""
+    small-object miss block."""
     return sizes[min(len(sizes) - 1, int(p * len(sizes)))]
 
 

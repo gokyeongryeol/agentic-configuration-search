@@ -308,3 +308,29 @@ def test_tied_kinds_are_not_named_twice():
                        "images": 12, "empty": 0, "objects": 12, "size": {}, "border": 0}}
     line = story._dataset_bullets(facts)[0]
     assert "**cat a**" in line and "**cat b**" in line
+
+
+def test_a_class_turned_off_is_reported_as_left_out_not_as_low_confidence():
+    """Misses of a class turned off are written as "left out of the results", not
+    as "lowering the cutoff recovers them", and count in the share more photos can
+    reduce (the data row and the per-kind line) with the same number."""
+    gt = {"box": [0, 0, 10, 10], "category_id": 1}
+    rec = {"width": 100, "height": 100, "detections": [], "gts": [gt]}
+    floor = [{"detections": [{"box": [0, 0, 10, 10], "score": 0.4, "category_id": 1}]}]
+    raw = metrics.classify_errors([rec] * 40, {1: metrics.OFF_THRESHOLD}, iou_thr=0.5,
+                                  floor_detections=floor * 40)
+    fn = {k: v for k, v in raw["fn_summary"].items() if v}
+    assert fn == {"class_off": 40}            # with τ on it would have been below_threshold
+    fd = {"round": 3, "test": {"summary": {"fn": fn, "fp": {}},
+                               "per_class": {"junk": {"gt": 40, "fn": fn, "fp": {},
+                                                      "miss_rate": 1.0}}}}
+    text = "\n".join(story._section_collect(fd, None))
+    assert "This kind is left out of the results; 40 of the misses come from that" in text
+    assert f"Share more photos are likely to reduce: 40 ({story._pct(40, 40)}" in text
+    assert "dropped for low confidence" not in text
+
+
+def test_data_miss_kinds_match_the_causes_marked_data():
+    """The misses the per-kind lines and collection conditions count = the FN causes whose CAUSE direction is data."""
+    data = {k for k in metrics.FN_KINDS if story.CAUSE[k][2] == "data"}
+    assert set(story.DATA_FN_KINDS) == data

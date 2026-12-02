@@ -719,13 +719,13 @@ def test_missed_small_block_only_when_tiling_can_be_proposed():
     """When tiling cannot be proposed (disabled, every grid folded) the first-grid hint is not carried."""
     diag = {"train": {"summary": {"fn": {"missed_small": 3}},
                       "fn": [{"kind": "missed_small", "size_ratio": 0.02, "category": "a"}]}}
-    assert "Missed-small sizes" in _prompt(_history(), diag)
-    assert "Missed-small sizes" not in _prompt(_history(), diag, disabled_axes=("tiling",))
+    assert "Small-object miss sizes" in _prompt(_history(), diag)
+    assert "Small-object miss sizes" not in _prompt(_history(), diag, disabled_axes=("tiling",))
     hist = _history()
     hist[3]["candidates"].append({**_row("t2", champ={"exemplar": "base"}, tiling=2,
                                          skipped="axis_unused"),
                                   "unused_axes": ["tiling"], "tiling_used": False})
-    assert "Missed-small sizes" not in _prompt(hist, diag)   # grid >= 2 folded
+    assert "Small-object miss sizes" not in _prompt(hist, diag)   # grid >= 2 folded
 
 
 def test_loop_wires_the_server_context_into_the_planner(tmp_path, monkeypatch):

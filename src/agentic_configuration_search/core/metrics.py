@@ -519,7 +519,7 @@ def rank_auc(scores, labels) -> float:
 # ---------------------------------------------------- FP/FN cause classification
 
 FP_KINDS = ["localization", "duplicate", "class_confusion", "background", "tiling_artifact"]
-FN_KINDS = ["below_threshold", "missed_small", "missed"]
+FN_KINDS = ["below_threshold", "missed_small", "missed", "class_off"]
 
 # missed_small cut — the object's size relative to the image,
 # r = √(box area / image area); below this it is "small". The detector sees the
@@ -547,6 +547,12 @@ def classify_errors(per_image: list[dict], per_class_threshold: dict[int, float]
     below_threshold FNs requires the detections between floor and threshold, so
     floor_detections (full record: per-rec detections in the same image order as
     per_image) is passed separately. If None, below_threshold folds into missed.
+
+    Every GT of a class with τ_c > 1 (a class refine_micro_thresholds turned off,
+    OFF_THRESHOLD) is class_off — the class is left out of the results, so even a
+    detection below the threshold does not make it below_threshold. Whether the
+    object is small stays in `small` (small_miss — the planner's small-object miss
+    size distribution counts it).
 
     FP classification uses an IoM axis besides IoU — small duplicate/partial
     detections on a large GT have IoU<0.1 and would be miscounted as background,
@@ -619,6 +625,13 @@ def classify_errors(per_image: list[dict], per_class_threshold: dict[int, float]
                                    "size_ratio": round(_size_ratio(g["box"], rec), 4)})
                 continue
             cid = g["category_id"]
+            if per_class_threshold.get(cid, 0.0) > 1.0:
+                ratio = _size_ratio(g["box"], rec)
+                fn_records.append({"image_index": img_idx, "kind": "class_off",
+                                   "box": g["box"], "category_id": cid,
+                                   "size_ratio": round(ratio, 4),
+                                   "small": bool(ratio < small_ratio)})
+                continue
             gt_box = np.array([g["box"]], dtype=float)
             below = [d for d in floor_dets
                      if d["category_id"] == cid
@@ -641,6 +654,14 @@ def classify_errors(per_image: list[dict], per_class_threshold: dict[int, float]
     return {"fp": fp_records, "fn": fn_records, "tp": tp_records,
             "fp_summary": _summary(fp_records, FP_KINDS),
             "fn_summary": _summary(fn_records, FN_KINDS)}
+
+
+def small_miss(row: dict) -> bool:
+    """Is this a miss of a small object — missed_small, or a class_off GT that is
+    small. The planner's small-object miss size distribution (evidence for the first
+    tiling grid) counts both: a class may have been turned off because of size."""
+    return row.get("kind") == "missed_small" or (row.get("kind") == "class_off"
+                                                 and bool(row.get("small")))
 
 
 def per_image_records(split: "Split", image_paths, detections_by_image) -> list[dict]:

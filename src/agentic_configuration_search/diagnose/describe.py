@@ -84,6 +84,7 @@ SYSTEM = (
     "- missed = this ground-truth object was not detected at all\n"
     "- missed_small = a small ground-truth object that was not detected\n"
     "- below_threshold = detected, but scored below the class threshold\n"
+    "- class_off = an object of a class that is left out of the results\n"
     "class is the class the detector predicted (for false-positive kinds) or the "
     "true class (for missed kinds). For a false positive, do not assume the crop "
     "contains that class; say what it actually is, and if it does look like that "
