@@ -241,6 +241,31 @@ def test_rescored_scoring_uses_the_same_threshold_rule(dataset_root, monkeypatch
     assert out["per_class"][2]["threshold"] == metrics.OFF_THRESHOLD
 
 
+@pytest.mark.parametrize("objective", ["micro", "macro"])
+def test_rescored_scoring_follows_the_objective(dataset_root, monkeypatch, objective):
+    """The rescorer's re-scoring (rescored_split_score — its fit_dev screen and holdout
+    eval) scores on the configured objective."""
+    from tests.test_screen import _junk_class2
+    from agentic_configuration_search.core import metrics
+    from agentic_configuration_search.loop import rescore
+    ds = load_dataset(dataset_root, seed=0, fit_train_ratio=0.8)
+    split = ds.fit_dev
+    preds = {f"{e.file_name}#{j}": {"image": e.file_name, **d}
+             for e, dets in zip(split.images, _junk_class2(split))
+             for j, d in enumerate(dets)}
+    monkeypatch.setattr(rescore, "apply_to_preds", lambda cfg, ds, setting, r, p: p)
+    cfg = config_from_dict({"dataset": "x", "objective": objective,
+                            "search": {"tau_refine": False}})
+    out = rescore.rescored_split_score(cfg, ds, {"configs": [], "per_class": {1: {}, 2: {}}},
+                                       None, preds, split)
+    ids = [c.id for c in ds.ontology.classes]
+    assert out["objective_f"] == pytest.approx(metrics.records_objective_f(
+        out["records"], ids, CFG.detector.iou_threshold, objective=objective))
+    other = "macro" if objective == "micro" else "micro"
+    assert out["objective_f"] != pytest.approx(metrics.records_objective_f(
+        out["records"], ids, CFG.detector.iou_threshold, objective=other))
+
+
 def test_objective_macro_scores_holdout_by_the_class_mean(dataset_root, monkeypatch):
     """cfg.objective runs through holdout scoring — hitting only class 1 gives micro
     the F of TP 1 / FN 1, and macro the mean of (class 1 F = 1, class 2 F = 0)."""

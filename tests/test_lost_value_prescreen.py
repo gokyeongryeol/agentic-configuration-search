@@ -581,3 +581,24 @@ def test_fit_dev_gap_judges_the_configured_objective():
     micro = fit_dev_gap(champ, cand, objective="micro", **kw)
     macro = fit_dev_gap(champ, cand, objective="macro", **kw)
     assert macro["delta"] == pytest.approx(-0.5) and micro["delta"] > macro["delta"]
+
+
+@pytest.mark.parametrize("objective", ["micro", "macro"])
+def test_loop_fit_dev_comparison_follows_the_objective(objective):
+    """Loop._fit_dev_cmp (fit_dev_cmp → fit_dev_lost, the lost-value prescreen, the
+    ledger) measures (candidate − champion) on the configured objective, and the
+    pre-holdout verdict names it."""
+    from types import SimpleNamespace
+    from agentic_configuration_search.config import config_from_dict
+    from agentic_configuration_search.loop.runner import Loop, _holdout_pick
+
+    champ = [[[9, 0, 0], [1, 0, 0]] for _ in range(10)]
+    cand = [[[9, 0, 0], [0, 1, 1]] for _ in range(10)]
+    fake = SimpleNamespace(cfg=config_from_dict({"dataset": "x", "objective": objective}),
+                           _champion={"setting": {"fit_dev_counts": champ}})
+    cmp = Loop._fit_dev_cmp(fake, {"fit_dev_counts": cand})
+    want = {"micro": -0.1, "macro": -0.5}[objective]      # micro: F 1.0 → 0.9
+    assert cmp["delta"] == pytest.approx(want) and cmp["ub"] < 0
+    row = {"id": "c", "fit_dev_objective_f": 0.5, "fit_dev_cmp": cmp}
+    assert _holdout_pick([row], 1, skip=True, objective=objective) == []
+    assert row["skipped"] == "fit_dev_lost" and f"{objective} F(β)" in row["note"]
