@@ -1514,7 +1514,8 @@ class Loop:
                                if c.get("_wall") else {})
                             | ({"gate_passed_but_lost": True} if c["id"] in lost else {})
                             | _source_record(c) | _reuse_record(c)
-                            # the tune arm's decision — skipped rows keep it too;
+                            # the tune arm's decision on its screened row (tune_gate,
+                            # tune_deps and error rows are recorded without it);
                             # tune_first reads it (deterministic._reached_tune)
                             | ({"tune": c["tune"]} if c.get("tune") else {})
                             | _classifier_lambda_record(c) | _skip_record(c)
