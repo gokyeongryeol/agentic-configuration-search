@@ -47,9 +47,9 @@ def build_hooks(cfg: Config, repo_root: Path, out_dir: Path, *,
                        caption_fn=None, vlm_caption_fn=None,
                        refine_alias_fn=None,
                        refine_negatives_fn=None, detector_hooks=None)
-    # In-process backend — no server. lora (tail fine-tune) and crop_classifier
+    # In-process backend — no server. tune (full fine-tune) and crop_classifier
     # (client-side reclassification) are wired to the client's state controls:
-    # weights_ctl = swap tail-arm weights, adapt_ctl = load artifact.
+    # weights_ctl = swap tune-arm weights, adapt_ctl = load artifact.
     from ..clients.yoloe import YoloeClient
     model_path = Path(cfg.detector.model)
     if not model_path.is_absolute():

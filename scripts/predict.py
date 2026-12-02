@@ -2,7 +2,7 @@
 """Predict with the champion setting — replays the run artifacts as-is.
 
 `champion.json` is the complete replay recipe:
-  weights       tail arm descriptor (detector weights)
+  weights       tune arm descriptor (detector weights)
   adapt_root    crop classifier artifact
   adapt_lambda  crop classifier blend λ (score = s^(1-λ)·p^λ; 0.0 = relabel-only)
   materials_dir exemplar / alias / negative materials

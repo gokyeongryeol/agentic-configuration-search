@@ -126,7 +126,7 @@ def main(argv=None) -> int:
                       fit_train_ratio=cfg.split.fit_train_ratio)
     facts = DatasetFacts(n_classes=len(ds.ontology.classes),
                          n_fit_train=n_fit_train(run_dir, ds),
-                         lora_min_images=cfg.lora.min_images)
+                         tune_min_images=cfg.tune.min_images)
     llm = LLMClient(args.llm_url, cfg.planner.model)
     if not llm.ping():
         log.error("the planner vLLM (%s) is not responding", args.llm_url)

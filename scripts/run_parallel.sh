@@ -3,7 +3,7 @@
 #
 # Layout: GPU 3 = shared vLLM planner (persist — every run attaches), the other 7
 # GPUs are dataset slots. When a slot frees up, the next queued dataset is started.
-# Per dataset, the detector (in-process YOLOE) and workers (mine/lora device) share that one GPU.
+# Per dataset, the detector (in-process YOLOE) and workers (mine/tune device) share that one GPU.
 #
 # Usage: scripts/run_parallel.sh [--rounds N]
 set -uo pipefail
@@ -38,7 +38,7 @@ detector:
   device: "cuda:$2"
 mine:
   device: "cuda:$2"
-lora:
+tune:
   device: "cuda:$2"
 EOF
     echo "$f"

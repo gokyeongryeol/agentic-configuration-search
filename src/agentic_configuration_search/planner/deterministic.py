@@ -21,18 +21,18 @@ from .gates import tiling_gate
 # (planner.llm._digest_lines). So each list must contain everything that
 # *can* address the kind, not just what to try first.
 REMEDY: dict[str, tuple] = {
-    # For misses, lora comes before alias — if alias eats the candidate budget
-    # first, lora gets pushed out, and alias is often rejected for empty material.
-    "missed": (("exemplar", "base"), ("exemplar", "fn_arm"), ("lora", True),
+    # For misses, tune comes before alias — if alias eats the candidate budget
+    # first, tune gets pushed out, and alias is often rejected for empty material.
+    "missed": (("exemplar", "base"), ("exemplar", "fn_arm"), ("tune", True),
                ("alias", "vlm")),
     # tiling raises grid g one step at a time — a g at or below the champion's is
     # not a remedy (propose's step-up rule). The first value is the cheapest zoom.
     "missed_small": tuple(("tiling", g) for g in TILING_GRIDS),
     # below_threshold = detected but did not clear τ_c. rescorer, the direct
-    # remedy, goes first; the other score-raising paths (exemplar, lora,
+    # remedy, goes first; the other score-raising paths (exemplar, tune,
     # crop_classifier) are listed too.
     "below_threshold": (("rescorer", True), ("exemplar", "base"),
-                        ("exemplar", "fn_arm"), ("lora", True),
+                        ("exemplar", "fn_arm"), ("tune", True),
                         ("crop_classifier", True)),
     # The crop classifier lowers the scores of detections with a high background
     # probability — it suppresses background FPs too (λ blend; whether to drop is
@@ -51,7 +51,7 @@ REMEDY: dict[str, tuple] = {
                         ("text_negatives", "gt_crop"),
                         ("visual_negatives", "fp_crop"),
                         ("visual_negatives", "gt_crop")),
-    "localization": (("lora", True),),
+    "localization": (("tune", True),),
     "duplicate": (),          # handled by gateway's per-class folding — no proposal
     "tiling_artifact": (),    # tiling merge params are not an axis — left to human-injected candidates
 }
@@ -206,7 +206,7 @@ def propose(history: list[dict], diagnosis: dict, *,
                                      facts=facts)
             except ValueError:
                 continue                      # dependency rule violated (e.g. negatives without
-                                              # exemplars, gt_crop on a single class, lora whose
+                                              # exemplars, gt_crop on a single class, tune whose
                                               # training would be skipped — DatasetFacts)
             if tuple(sorted(axes.items())) in tried:
                 continue                      # block only exact retries of the same combination

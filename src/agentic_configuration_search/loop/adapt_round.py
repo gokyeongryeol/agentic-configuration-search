@@ -1,6 +1,6 @@
 """Round wiring for the crop classifier axis — trained on fit_train, λ grid scored on fit_dev.
 
-Like lora, this is a "detector-state candidate": it loads an
+Like tune, this is a "detector-state candidate": it loads an
 artifact into the in-process detector client, so the runner handles it after
 all other candidates are evaluated, and restores the restore state (the current
 champion's artifact and blend λ, or None) when not adopted.
@@ -32,7 +32,7 @@ module never receives the holdout split.
 
 **Training uses fit_train only** — the arm is scored by its fit_dev Δ, so fit_dev
 crops in the training material would make scoring an in-sample comparison and
-the margin would filter nothing. Same discipline as lora (trained on fit_train,
+the margin would filter nothing. Same discipline as tune (trained on fit_train,
 scored on fit_dev).
 """
 
@@ -47,7 +47,7 @@ from pathlib import Path
 from ..eval.runner import chosen_groups, combined_detections, infer_for_groups
 from ..fitting.crop_classifier import (mine_classifier_crops, train_crop_classifier,
                                        train_key)
-from ..fitting.tail import key_digest
+from ..fitting.tune import key_digest
 
 log = logging.getLogger(__name__)
 

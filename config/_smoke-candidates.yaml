@@ -1,6 +1,6 @@
-- id: tail
-  axes: {lora: true}
-  rationale: tail smoke
+- id: tune
+  axes: {tune: true}
+  rationale: tune smoke
 - id: cls
   axes: {crop_classifier: true}
   rationale: reclassify smoke

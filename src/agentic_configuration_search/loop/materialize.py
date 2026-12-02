@@ -10,7 +10,7 @@ Every GPU dependency is an injection point: encode_fn (embedding), caption_fn
 mining). None raises an explicit error — silently disabling an axis is the
 worst failure mode.
 
-Materials for the rescorer, lora and crop_classifier axes (discriminator,
+Materials for the rescorer, tune and crop_classifier axes (discriminator,
 weights, artifact) are not built here — they need inference passes and
 training subprocesses, so they belong to the runner's round orchestration.
 """

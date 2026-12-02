@@ -67,7 +67,7 @@ STRATEGY = {
     "rescorer": ("Second review",
                  "Scores borderline results once more, keeping the right ones and dropping "
                  "the wrong ones."),
-    "lora": ("Extra training on this data",
+    "tune": ("Extra training on this data",
              "Trains the recognition model a little more on this dataset's photos."),
     "crop_classifier": ("Double-check the kind",
                         "Cuts out each found object and checks once more what kind it is."),
@@ -84,7 +84,7 @@ _OUTCOME_GROUPS = {
 }
 _OUTCOME_ALIASES = {
     "no effect in the practice stage, so not tested": (
-        "fit_dev_lost", "lost_value_prescreen", "classifier_gate", "lora_gate",
+        "fit_dev_lost", "lost_value_prescreen", "classifier_gate", "tune_gate",
         "rescorer_identity"),
     "same as something already tried, so skipped": (
         "fit_dev_identical", "same_setting", "champion_combo", "combo_tried",
@@ -96,7 +96,7 @@ _OUTCOME_ALIASES = {
     "more than one round can test, so skipped": ("max_candidates",),
     "turned off for this run, so skipped": ("axis_disabled", "disabled_axes"),
     "the proposal was malformed, so skipped": ("invalid_axes",),
-    "could not run": ("error", "adapt_ctl", "missing_hook", "lora_deps",
+    "could not run": ("error", "adapt_ctl", "missing_hook", "tune_deps",
                       "detector_state_off", "compound_server_state"),
 }
 for _text, _keys in _OUTCOME_ALIASES.items():

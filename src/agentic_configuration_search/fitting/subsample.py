@@ -1,7 +1,9 @@
-"""fit_train subset — an image cap on the training material (lora, rescorer, crop classifier).
+"""fit_train subset — an image cap on the training material (tune, rescorer, crop classifier).
 
-The three trainings read all of fit_train, so their time follows the dataset
-size. When fit_train is larger than `subsample.max_images`, only that many
+The rescorer and the crop classifier (at its default length) read all of
+fit_train, so their time follows the dataset size; tune runs a fixed number of
+optimizer steps (tune.max_train_steps), so the subset changes which images it
+sees, not how long it trains. When fit_train is larger than `subsample.max_images`, only that many
 images are used — picked not at random but **in the order that covers the
 appearances** (greedy set cover over embedding clusters):
 

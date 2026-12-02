@@ -201,7 +201,7 @@ def test_compare_time_goes_to_rescorer_min(tmp_path):
 
 
 def test_arm_rows_keep_their_records_in_history():
-    """lora and classifier arms put the row (not the entry) into screened, with the
+    """tune and classifier arms put the row (not the entry) into screened, with the
     records under their output keys — the function building history rows must read
     those keys too."""
     from agentic_configuration_search.loop.runner import (_classifier_lambda_record,
@@ -209,7 +209,7 @@ def test_arm_rows_keep_their_records_in_history():
 
     row = {"rescorer_min": {"infer_train": 1.0}, "rescorer_cmp": {"refit": 0.5}}
     assert _rescorer_record(row) == row
-    lora_row = {"lora": {"adopted": True}, "classifier_lambda": 0.75,
+    tune_row = {"tune": {"adopted": True}, "classifier_lambda": 0.75,
                 "classifier_lambda_grid": [{"lam": 0.75}]}
-    assert _classifier_lambda_record(lora_row) == {
+    assert _classifier_lambda_record(tune_row) == {
         "classifier_lambda": 0.75, "classifier_lambda_grid": [{"lam": 0.75}]}

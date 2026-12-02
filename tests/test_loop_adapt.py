@@ -95,7 +95,7 @@ def _human_candidates_only(monkeypatch):
     """These scenarios measure the classifier path on the human-injected candidate.
     When the deterministic planner proposes the same axes combination
     (crop_classifier=True), combo dedup keeps the planner's (earlier) candidate and
-    folds human_*. With untrainable lora blocked up front (DatasetFacts), the
+    folds human_*. With untrainable tune blocked up front (DatasetFacts), the
     deterministic planner fills that slot with exactly this combination on the
     small fixture, so planner proposals are emptied here."""
     from agentic_configuration_search.planner import deterministic
@@ -207,7 +207,7 @@ def test_arm_refits_rescorer_instead_of_dropping(root, tmp_path, monkeypatch):
     monkeypatch.setattr(rescore, "rescored_screen",
                         lambda *a, **k: calls.append(a) or {"rescored": True})
 
-    entry = {"id": "c1", "axes": {"lora": True, "rescorer": True}}
+    entry = {"id": "c1", "axes": {"tune": True, "rescorer": True}}
     out = loop._arm_rescorer(entry, setting, materials, tmp_path / "m")
     assert out == {"rescored": True} and calls, "rescoring must be applied on top of the arm setting"
     assert entry["axes"]["rescorer"] is True          # label kept
@@ -219,13 +219,13 @@ def test_arm_refits_rescorer_instead_of_dropping(root, tmp_path, monkeypatch):
 
     monkeypatch.setattr(rescore, "fit_for_setting",
                         lambda *a, **k: (_Identity(), {}, {}))
-    entry2 = {"id": "c2", "axes": {"lora": True, "rescorer": True}}
+    entry2 = {"id": "c2", "axes": {"tune": True, "rescorer": True}}
     assert loop._arm_rescorer(entry2, setting, materials, tmp_path / "m") is setting
     assert entry2["axes"]["rescorer"] is False
     assert "rescorer_path" not in entry2
 
     # no rescorer on the champion -> do nothing
-    entry3 = {"id": "c3", "axes": {"lora": True, "rescorer": False}}
+    entry3 = {"id": "c3", "axes": {"tune": True, "rescorer": False}}
     assert loop._arm_rescorer(entry3, setting, materials, tmp_path / "m") is setting
 
 
@@ -372,7 +372,7 @@ def _two_arm_loop(root, tmp_path, monkeypatch, state):
     from agentic_configuration_search.fitting.materials import Materials
     from agentic_configuration_search.loop.runner import Loop
     loop = Loop(config_from_dict({"planner": {"kind": "deterministic"}, "dataset": str(root),
-                                  "lora": {"min_images": 1}}),
+                                  "tune": {"min_images": 1}}),
                 root, tmp_path / "run",
                 detector_hooks={"weights_ctl": lambda w: state.__setitem__("w", w),
                                 "adapt_ctl": lambda p: state.__setitem__("a", p),
@@ -395,7 +395,7 @@ def _two_arm_loop(root, tmp_path, monkeypatch, state):
 
 def test_classifier_row_records_the_refit_fit_dev(root, tmp_path, monkeypatch):
     """A classifier candidate's row and candidate keep the final setting's (refit
-    rescorer) fit_dev too — as for lora. The λ grid values (before the refit) stay
+    rescorer) fit_dev too — as for tune. The λ grid values (before the refit) stay
     in the classifier decision's grid."""
     from agentic_configuration_search.loop import adapt_round
     from agentic_configuration_search.loop.runner import Loop, _RoundAcc
@@ -436,22 +436,22 @@ def _two_candidates(loop, tmp_path, axis, prefix):
     assert len(acc.evaluated) == 2, "both candidates were not evaluated — scenario invalid"
 
 
-def test_second_lora_candidate_mines_on_champion_weights(root, tmp_path, monkeypatch):
-    """An adopted lora candidate is measured on holdout with its arm weights loaded.
-    The next lora candidate's materials (FP-mining train pass) must be mined on the
-    champion detector — run_tail_candidate restores the baseline only after the
+def test_second_tune_candidate_mines_on_champion_weights(root, tmp_path, monkeypatch):
+    """An adopted tune candidate is measured on holdout with its arm weights loaded.
+    The next tune candidate's materials (FP-mining train pass) must be mined on the
+    champion detector — run_tune_candidate restores the baseline only after the
     materials are built."""
-    from agentic_configuration_search.loop import tail_round
+    from agentic_configuration_search.loop import tune_round
     state = {"w": None, "a": None}
     loop, mined = _two_arm_loop(root, tmp_path, monkeypatch, state)
 
-    def fake_tail(cfg, ds, axes, materials, out_dir, *, weights_ctl, **kw):
+    def fake_tune(cfg, ds, axes, materials, out_dir, *, weights_ctl, **kw):
         arm = tmp_path / f"{Path(out_dir).name}.json"
         weights_ctl(arm)                                 # ends with the adopted arm loaded
         return {"weights": arm, "setting": {"fit_dev_micro_f_beta": 0.5},
                 "grid": [{"f_beta": 0.5}], "decision": {"adopted": True}}
-    monkeypatch.setattr(tail_round, "run_tail_candidate", fake_tail)
-    _two_candidates(loop, tmp_path, "lora", "l")
+    monkeypatch.setattr(tune_round, "run_tune_candidate", fake_tune)
+    _two_candidates(loop, tmp_path, "tune", "l")
     assert [m[0] for m in mined] == [None, None], "mined on the previous arm's weights"
 
 
@@ -505,11 +505,11 @@ def test_same_weights_are_not_reloaded(root, tmp_path):
     assert calls[-1] == tmp_path / "arm" and len(calls) == 4
 
 
-def test_lora_candidate_baseline_keeps_the_pass_cache(root, tmp_path, monkeypatch):
-    """Once _serve_champion has the champion weights loaded, run_tail_candidate's
+def test_tune_candidate_baseline_keeps_the_pass_cache(root, tmp_path, monkeypatch):
+    """Once _serve_champion has the champion weights loaded, run_tune_candidate's
     baseline restore (weights_ctl(restore_weights)) does not touch the detector
     or empty the pass cache."""
-    from agentic_configuration_search.loop import tail_round
+    from agentic_configuration_search.loop import tune_round
     from agentic_configuration_search.loop.runner import _RoundAcc
     state = {"w": None, "a": None}
     loop, _ = _two_arm_loop(root, tmp_path, monkeypatch, state)
@@ -517,14 +517,14 @@ def test_lora_candidate_baseline_keeps_the_pass_cache(root, tmp_path, monkeypatc
     flushed = []
     monkeypatch.setattr(gateway, "invalidate_pass_cache", lambda: flushed.append(1))
 
-    def fake_tail(cfg, ds, axes, materials, out_dir, *, weights_ctl, restore_weights, **kw):
+    def fake_tune(cfg, ds, axes, materials, out_dir, *, weights_ctl, restore_weights, **kw):
         weights_ctl(restore_weights)
         return {"weights": None, "setting": {"fit_dev_micro_f_beta": 0.5},
                 "grid": [], "decision": {"adopted": False, "reason": "x"}}
-    monkeypatch.setattr(tail_round, "run_tail_candidate", fake_tail)
+    monkeypatch.setattr(tune_round, "run_tune_candidate", fake_tune)
     champion = {"weights": None, "adapt_root": None, "adapt_lambda": None, "axes": {}}
     loop._attempt(tmp_path / "rd", champion,
-                  {"candidates": [{"id": "l1", "axes": {"lora": True}}], "stop": False},
+                  {"candidates": [{"id": "l1", "axes": {"tune": True}}], "stop": False},
                   _RoundAcc(served_w=None, served_a=None, served_l=None))
     assert flushed == []
 
@@ -573,7 +573,7 @@ def test_round_end_restores_the_loaded_artifact_not_the_round_record(root, tmp_p
 
 def test_resume_restore_marks_the_champion_weights_as_loaded(root, tmp_path):
     """The resume weight restore also goes through _weights_ctl — a following
-    request for the same weights (the lora baseline) does not swap again or empty
+    request for the same weights (the tune baseline) does not swap again or empty
     the pass cache."""
     calls = []
     loop = _state_loop(root, tmp_path, calls)
@@ -583,19 +583,19 @@ def test_resume_restore_marks_the_champion_weights_as_loaded(root, tmp_path):
     assert calls == [("w", arm)]
 
 
-# ------------------------------- lora winners re-choose the classifier λ too
+# ------------------------------- tune winners re-choose the classifier λ too
 
-def _lora_on_classifier(root, tmp_path, monkeypatch, f, *, cfg_extra=None,
+def _tune_on_classifier(root, tmp_path, monkeypatch, f, *, cfg_extra=None,
                         arm_skip=False):
-    """Run one lora candidate through _attempt on a classifier champion (λ=0.5) —
+    """Run one tune candidate through _attempt on a classifier champion (λ=0.5) —
     with the winning arm loaded, screen returns f[λ] per blend λ. Returns
     (loop, acc, seen, the λs measured on the winning arm)."""
     from agentic_configuration_search.fitting.materials import Materials
-    from agentic_configuration_search.loop import tail_round
+    from agentic_configuration_search.loop import tune_round
     from agentic_configuration_search.loop.runner import Loop, _RoundAcc
     state = {"w": None}
     loop = Loop(config_from_dict({"planner": {"kind": "deterministic"}, "dataset": str(root),
-                                  "lora": {"min_images": 1},
+                                  "tune": {"min_images": 1},
                                   "crop_classifier": {"margin": 0.01, **(cfg_extra or {})}}),
                 root, tmp_path / "run",
                 detector_hooks={"weights_ctl": lambda w: state.__setitem__("w", w),
@@ -627,28 +627,28 @@ def _lora_on_classifier(root, tmp_path, monkeypatch, f, *, cfg_extra=None,
     monkeypatch.setattr(Loop, "_evaluate", evaluate)
     monkeypatch.setattr(Loop, "_gate", lambda self, ch, ev: {})
 
-    def fake_tail(cfg, ds, axes, materials, out_dir, *, weights_ctl, screen_fn, **kw):
+    def fake_tune(cfg, ds, axes, materials, out_dir, *, weights_ctl, screen_fn, **kw):
         weights_ctl(arm)                                 # ends with the winning arm loaded
         return {"weights": arm, "setting": screen_fn(materials, axes),
                 "grid": [{"f_beta": 0.6}], "decision": {"adopted": True}}
-    monkeypatch.setattr(tail_round, "run_tail_candidate", fake_tail)
+    monkeypatch.setattr(tune_round, "run_tune_candidate", fake_tune)
     champion = {"weights": None, "adapt_root": str(tmp_path / "artifact"),
                 "adapt_lambda": 0.5, "axes": {"crop_classifier": True}}
     loop._champion, loop._round_no = champion, 1
     acc = _RoundAcc(served_w=None, served_a=str(tmp_path / "artifact"), served_l=0.5)
     loop._attempt(tmp_path / "rd", champion,
-                  {"candidates": [{"id": "l1", "axes": {"lora": True,
+                  {"candidates": [{"id": "l1", "axes": {"tune": True,
                                                          "crop_classifier": True}}],
                    "stop": False}, acc)
     return loop, acc, seen, [lam for w, lam in screened_on if w == arm]
 
 
-def test_lora_winner_reselects_classifier_lambda(root, tmp_path, monkeypatch):
-    """lora changes the detections — on the winning arm the classifier λ is
+def test_tune_winner_reselects_classifier_lambda(root, tmp_path, monkeypatch):
+    """tune changes the detections — on the winning arm the classifier λ is
     re-chosen by the same rule as ordinary candidates (margin over the champion
     λ), the rescorer is refit on that λ and holdout is measured with it. The
     history row's setting and fit_dev are that final setting too."""
-    _, acc, seen, on_arm = _lora_on_classifier(
+    _, acc, seen, on_arm = _tune_on_classifier(
         root, tmp_path, monkeypatch, {0.0: 0.6, 0.25: 0.6, 0.5: 0.6, 0.75: 0.7, 1.0: 0.6})
     assert set(on_arm) == {0.0, 0.25, 0.5, 0.75, 1.0}       # the λ grid on the winning arm
     (ev,) = acc.evaluated
@@ -660,26 +660,26 @@ def test_lora_winner_reselects_classifier_lambda(root, tmp_path, monkeypatch):
     assert row["setting"]["lam"] == 0.75 and row["fit_dev_micro_f_beta"] == 0.7
 
 
-def test_lora_winner_keeps_champion_lambda_within_margin(root, tmp_path, monkeypatch):
-    _, acc, seen, _ = _lora_on_classifier(
+def test_tune_winner_keeps_champion_lambda_within_margin(root, tmp_path, monkeypatch):
+    _, acc, seen, _ = _tune_on_classifier(
         root, tmp_path, monkeypatch, {0.0: 0.6, 0.25: 0.605, 0.5: 0.6, 0.75: 0.6, 1.0: 0.6})
     (ev,) = acc.evaluated
     assert ev["_adapt_lambda"] == 0.5 and seen["holdout"] == 0.5
     assert gateway.classifier_blend() == 0.5
 
 
-def test_lora_without_retune_keeps_champion_lambda(root, tmp_path, monkeypatch):
-    _, acc, seen, on_arm = _lora_on_classifier(
+def test_tune_without_retune_keeps_champion_lambda(root, tmp_path, monkeypatch):
+    _, acc, seen, on_arm = _tune_on_classifier(
         root, tmp_path, monkeypatch, {0.5: 0.6, 0.75: 0.9},
         cfg_extra={"retune_lambda": False})
     assert on_arm == [0.5] and "_adapt_lambda" not in acc.evaluated[0]
     assert seen["holdout"] == 0.5
 
 
-def test_lora_arm_skipped_after_retune_restores_the_blend(root, tmp_path, monkeypatch):
+def test_tune_arm_skipped_after_retune_restores_the_blend(root, tmp_path, monkeypatch):
     """If λ changed and the pre-holdout fit_dev verdict then drops the arm, the
     blend still returns to the detector state's λ."""
-    _, acc, _, _ = _lora_on_classifier(
+    _, acc, _, _ = _tune_on_classifier(
         root, tmp_path, monkeypatch, {0.0: 0.6, 0.25: 0.6, 0.5: 0.6, 0.75: 0.7, 1.0: 0.6},
         arm_skip=True)
     assert not acc.evaluated and gateway.classifier_blend() == 0.5

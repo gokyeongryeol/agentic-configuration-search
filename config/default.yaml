@@ -15,7 +15,7 @@ beta: 1.0
 # LLM planner prompt only (the deterministic planner ignores it). With "" the prompt has no such block.
 # The prompt is English, so write it in English (the planner logs a warning on non-English text).
 dataset_notes: ""
-# Execution randomness seed — material-mining sampling, lora, crop classifier training, gate bootstrap.
+# Execution randomness seed — material-mining sampling, tune training, gate bootstrap (the crop classifier worker uses its own fixed seed).
 # Kept separate from split.seed (split boundaries), so search variance can be measured
 # by varying only this value with fit_train/fit_dev fixed.
 run_seed: 0
@@ -71,14 +71,14 @@ screen:
   # bootstrap upper bound < 0 (fit_dev_lost) or whose per-image fit_dev
   # (tp, fp, fn) all equal the champion's (fit_dev_identical) is not sent to
   # holdout. top_k counts only sendable candidates (the next fills a freed slot).
-  # Plain, carried and lora/classifier arm candidates alike
+  # Plain, carried and tune/classifier arm candidates alike
   skip_fit_dev_losers: true
 
 split:                                    # boundaries stay fixed across rounds
   fit_train_ratio: 0.8                    # fit_train share within train (image-level stratified)
   seed: 0
 
-subsample:                                # fit_train subset — thins only the lora, rescorer and crop classifier training material
+subsample:                                # fit_train subset — thins only the tune, rescorer and crop classifier training material
   max_images: 500                         # if fit_train is larger, pick images in the order that covers the GT embedding clusters. null = off (no cap)
   center_ratio: 0.1                       # k-centers per class = GT objects × ratio (at least 1)
 
@@ -124,7 +124,7 @@ search:                                   # value space of the screen (fit_dev) 
   # near-miss exception of the fold gate — s* is a TP-size quantile of the class with the most missed_small
   tiling_tp_quantile: 0.1                 # s* = this quantile of that class's TP sizes (input px)
   tiling_tp_min: 20                       # with fewer TPs in that class, the exception is not judged
-  disabled_axes: []                       # axes the planner may not turn on in this run (e.g. [lora, tiling]) — a champion's own value is kept
+  disabled_axes: []                       # axes the planner may not turn on in this run (e.g. [tune, tiling]) — a champion's own value is kept
   disabled_values: {}                     # forbid only specific values of an axis — {axis: [value, ...]}
   axis_retire_after: 2                    # LLM planner: turn an axis off after this many rounds in a row without effect (reopened once when the champion changes; null = record only)
 
@@ -144,16 +144,22 @@ crop_classifier:                          # detection reclassification axis — 
   lambdas: [0.0, 0.25, 0.5, 0.75, 1.0]    # blend λ grid — score = s^(1-λ)·p(c*)^λ; λ=0 is relabel-only (no classifier is the baseline, not a λ)
   margin: 0.01                            # adopt the arm only if fit_dev ΔF(β) exceeds this
   reuse: true                             # train once per run (<run>/classifier_cache/), later proposals re-score only the λ grid
-  retune_lambda: true                     # while the champion has a classifier, ordinary candidates (own setting) and lora candidates (winning arm) re-choose λ
+  retune_lambda: true                     # while the champion has a classifier, ordinary candidates (own setting) and tune candidates (winning arm) re-choose λ
   max_steps: null                         # fix the training length in optimizer steps. null = worker constant EPOCHS (no early stop)
 
-lora:                                     # tail fine-tune + λ-interpolation arms — off by default, the planner turns it on
-  min_images: 20                          # block lora candidates if fit_train has fewer images
+tune:                                     # full fine-tune (backbone, neck, head) + λ-interpolation arms — off by default, the planner turns it on
+  min_images: 20                          # block tune candidates if fit_train has fewer images
   lambdas: [0.0, 0.25, 0.5, 0.75, 1.0]    # 0.0 required — λ=0 is bit-exact base
   margin: 0.01                            # adopt the arm only if fit_dev ΔF(β) exceeds this
-  epochs: 10
-  batch_size: 8
+  epochs: 10                              # training length only when max_train_steps is null
+  max_train_steps: 2500                   # training length in optimizer steps, run to the end (no early stopping), rounded up to whole epochs. Effective batch 8 → 20k images seen
+  batch_size: 8                           # if memory is short, lower it and raise grad_accum_steps (BatchNorm statistics are frozen, so only the effective batch matters)
+  grad_accum_steps: 1                     # gradient accumulation (effective batch = batch_size × this)
   lr: 0.001                               # AdamW lr0 (the worker pins optimizer=AdamW)
+  backbone_lr_scale: 0.1                  # backbone lr multiplier — the backbone is fine-tuned too, so its pretrained features move less (1.0 = same lr)
+  warmup_ratio: 0.05                      # warmup as a fraction of the training length (in batches). null = the trainer's default
+  lr_scheduler: cosine                    # cosine | linear
+  dataloader_workers: 2                   # loader workers — changes only the augmentation random stream, not the recipe; not in the reuse key
   device: "cuda:0"                        # keep off the shared vLLM planner GPU (planner.launch.gpu)
 
 diagnose:                                 # FP/FN diagnosis criteria

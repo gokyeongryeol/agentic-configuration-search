@@ -116,7 +116,7 @@ class ScreenCfg:
     # (fit_dev_lost), or whose per-image fit_dev (tp, fp, fn) all equal the
     # champion's (fit_dev_identical), is not sent to holdout. top_k counts only
     # sendable candidates (the next one fills a freed slot). Applies to plain,
-    # carried and lora/classifier arm candidates. false turns it off
+    # carried and tune/classifier arm candidates. false turns it off
     skip_fit_dev_losers: bool = True
 
 
@@ -129,7 +129,7 @@ class SplitCfg:
 
 @dataclass(frozen=True)
 class SubsampleCfg:
-    """fit_train subset — an image cap on the training material (lora, rescorer,
+    """fit_train subset — an image cap on the training material (tune, rescorer,
     crop classifier). When fit_train is larger than max_images, images are
     picked in the order that covers the GT embedding clusters
     (fitting.subsample). Mining, fit_dev and holdout are unchanged."""
@@ -137,19 +137,43 @@ class SubsampleCfg:
     center_ratio: float = 0.1    # k-centers per class = GT objects × ratio (at least 1)
 
 
+LR_SCHEDULERS = ("cosine", "linear")
+
+
 @dataclass(frozen=True)
-class LoraCfg:
-    """lora axis = YOLOE tail fine-tune + λ-interpolation arms — **off by
-    default**; the planner enables it on a structural-miss diagnosis. Training
-    uses fit_train, λ scoring uses fit_dev. λ=0 is in the grid, so without a
-    proven gain the result is exactly base. (The axis name `lora` is kept for
-    history-artifact compatibility.)"""
-    min_images: int = 20             # block lora candidates if fit_train has fewer images (DatasetFacts)
+class TuneCfg:
+    """tune axis = YOLOE full fine-tune (backbone, neck and head; preset
+    fitting.tune.PRESET) + λ-interpolation arms — **off by default**; the planner
+    enables it on a structural-miss diagnosis. Training uses fit_train, λ scoring
+    uses fit_dev. λ=0 is in the grid, so without a proven gain the result is
+    exactly base."""
+    min_images: int = 20             # block tune candidates if fit_train has fewer images (DatasetFacts)
     lambdas: list = field(default_factory=lambda: [0.0, 0.25, 0.5, 0.75, 1.0])
     margin: float = 0.01             # adopt the arm only if fit_dev ΔF(β) exceeds this
+    # training length — max_train_steps (optimizer steps) when set, otherwise epochs.
+    # No early stopping: the fixed length runs to the end and the last weights are
+    # used (fit_dev does not enter training, it only scores the arms). The trainer
+    # counts epochs, so the budget is rounded up to whole epochs (fitting.tune.schedule)
     epochs: int = 10
+    max_train_steps: int | None = 2500
+    # effective batch = batch_size × grad_accum_steps (8). BatchNorm statistics are
+    # frozen during training (workers/yoloe_tune.py), so a smaller batch with more
+    # accumulation keeps the effective batch — use it if memory is short (the
+    # trainer's warmup ramps the accumulation up from 1)
     batch_size: int = 8
+    grad_accum_steps: int = 1
     lr: float = 1e-3                 # AdamW lr0 (the worker pins optimizer=AdamW)
+    # backbone lr multiplier — the backbone is fine-tuned too, so its pretrained
+    # features move less than the layers above. 1.0 = the same lr everywhere
+    backbone_lr_scale: float = 0.1
+    # warmup as a fraction of the training length in batches (the trainer's unit).
+    # None = the trainer's default
+    warmup_ratio: float | None = 0.05
+    lr_scheduler: str = "cosine"     # cosine | linear (the trainer's default)
+    # loader workers — each seeds its own augmentation stream, so the count changes
+    # the random stream (like GPU nondeterminism), not the recipe; left out of the
+    # reuse key on purpose
+    dataloader_workers: int = 2
     device: str = "cuda:0"           # keep off the shared vLLM planner GPU (planner.launch.gpu)
 
 
@@ -200,7 +224,7 @@ class CropClassifierCfg:
     # false re-mines and retrains on each proposal's champion
     reuse: bool = True
     # while the champion has a classifier, ordinary candidates (on their own
-    # setting) and lora candidates (on the winning arm) re-choose λ too (λ first,
+    # setting) and tune candidates (on the winning arm) re-choose λ too (λ first,
     # then the rescorer refit on top). λ changes only when it beats the
     # champion's λ by more than margin
     retune_lambda: bool = True
@@ -337,8 +361,9 @@ class Config:
     # With "" the prompt has no such block. The prompt is English, so write it in
     # English (the planner logs a warning on non-English text).
     dataset_notes: str = ""
-    # Seed for run stochasticity — used by material-mining sampling, lora and
-    # crop-classifier training, and gate bootstrap resampling. Separate from the
+    # Seed for run stochasticity — used by material-mining sampling, tune
+    # training and gate bootstrap resampling (the crop classifier worker keeps its
+    # own fixed seed). Separate from the
     # split seed (split.seed), so search variance can be measured by varying only
     # this with the fit_train/fit_dev boundary fixed.
     run_seed: int = 0
@@ -353,7 +378,7 @@ class Config:
     mine: MineCfg = field(default_factory=MineCfg)
     search: SearchCfg = field(default_factory=SearchCfg)
     rescorer: RescorerCfg = field(default_factory=RescorerCfg)
-    lora: LoraCfg = field(default_factory=LoraCfg)
+    tune: TuneCfg = field(default_factory=TuneCfg)
     crop_classifier: CropClassifierCfg = field(default_factory=CropClassifierCfg)
     diagnose: DiagnoseCfg = field(default_factory=DiagnoseCfg)
 
@@ -362,7 +387,7 @@ _SECTIONS = {"planner": PlannerCfg, "gate": GateCfg, "saturation": SaturationCfg
              "screen": ScreenCfg, "split": SplitCfg, "subsample": SubsampleCfg,
              "detector": DetectorCfg,
              "query": QueryCfg, "mine": MineCfg, "search": SearchCfg,
-             "rescorer": RescorerCfg, "lora": LoraCfg,
+             "rescorer": RescorerCfg, "tune": TuneCfg,
              "crop_classifier": CropClassifierCfg, "diagnose": DiagnoseCfg}
 
 
@@ -536,11 +561,27 @@ def _validate(cfg: Config) -> None:
         if not isinstance(getattr(cfg.crop_classifier, knob), bool):
             raise ConfigError(f"crop_classifier.{knob} must be true/false "
                               f"({getattr(cfg.crop_classifier, knob)!r})")
-    if 0.0 not in cfg.lora.lambdas:
-        raise ConfigError("lora.lambdas must include 0.0 — λ=0 (=base) must be on the "
+    if 0.0 not in cfg.tune.lambdas:
+        raise ConfigError("tune.lambdas must include 0.0 — λ=0 (=base) must be on the "
                           "grid so that non-adoption is exactly the status quo")
-    if cfg.lora.margin < 0:
-        raise ConfigError(f"lora.margin cannot be negative ({cfg.lora.margin})")
+    if not cfg.tune.backbone_lr_scale > 0:
+        raise ConfigError(f"tune.backbone_lr_scale must be greater than 0 ({cfg.tune.backbone_lr_scale})")
+    if cfg.tune.batch_size < 1:
+        raise ConfigError(f"tune.batch_size must be at least 1 ({cfg.tune.batch_size})")
+    if cfg.tune.grad_accum_steps < 1:
+        raise ConfigError(f"tune.grad_accum_steps must be at least 1 ({cfg.tune.grad_accum_steps})")
+    if cfg.tune.epochs < 1:
+        raise ConfigError(f"tune.epochs must be at least 1 ({cfg.tune.epochs})")
+    if cfg.tune.max_train_steps is not None and cfg.tune.max_train_steps < 1:
+        raise ConfigError(f"tune.max_train_steps must be at least 1 ({cfg.tune.max_train_steps})")
+    if cfg.tune.warmup_ratio is not None and not 0.0 <= cfg.tune.warmup_ratio < 1.0:
+        raise ConfigError(f"tune.warmup_ratio must be in [0, 1) ({cfg.tune.warmup_ratio})")
+    if cfg.tune.lr_scheduler not in LR_SCHEDULERS:
+        raise ConfigError(f"tune.lr_scheduler: {cfg.tune.lr_scheduler!r} — one of {LR_SCHEDULERS}")
+    if cfg.tune.dataloader_workers < 0:
+        raise ConfigError(f"tune.dataloader_workers must be at least 0 ({cfg.tune.dataloader_workers})")
+    if cfg.tune.margin < 0:
+        raise ConfigError(f"tune.margin cannot be negative ({cfg.tune.margin})")
 
 
 TILING_MERGES = ("nmm", "nms", "sahi")

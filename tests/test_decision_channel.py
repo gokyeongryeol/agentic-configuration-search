@@ -63,7 +63,7 @@ def test_decision_changes_when_holdout_changes(dataset_root, tmp_path, monkeypat
 # The test above pins "the decision comes from the holdout". The one below pins that,
 # on that holdout, **champion and candidate are scored on the same score channel**.
 
-from tests.test_tail import FakeDetector, _fake_infer, _fakes, root  # noqa: E402,F401
+from tests.test_tune import FakeDetector, _fake_infer, _fakes, root  # noqa: E402,F401
 
 
 class _DummyRescorer:
@@ -75,7 +75,7 @@ class _DummyRescorer:
 
 def test_arm_candidate_with_rescorer_is_gated_on_calibrated_channel(
         root, tmp_path, monkeypatch):
-    """If an arm-path candidate (lora, crop classifier) refit the rescorer, the holdout
+    """If an arm-path candidate (tune, crop classifier) refit the rescorer, the holdout
     evaluation the gate sees must also be on the **rescored channel**.
 
     On different channels the paired Δ becomes "candidate − rescorer layer" rather
@@ -85,19 +85,19 @@ def test_arm_candidate_with_rescorer_is_gated_on_calibrated_channel(
     """
     from agentic_configuration_search.config import config_from_dict
     from agentic_configuration_search.infer import gateway
-    from agentic_configuration_search.loop import rescore, runner as runner_mod, tail_round
+    from agentic_configuration_search.loop import rescore, runner as runner_mod, tune_round
     from agentic_configuration_search.loop.runner import run_rounds
 
     server = FakeDetector()
     monkeypatch.setattr(gateway, "infer_config", _fake_infer(root, server))
 
     def fake_train(cfg, *, out_dir, **kw):
-        p = __import__("pathlib").Path(out_dir) / "tuned_tail.pt"
+        p = __import__("pathlib").Path(out_dir) / "tuned.pt"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"stub")
         return p
 
-    monkeypatch.setattr(tail_round, "train_tail", fake_train)
+    monkeypatch.setattr(tune_round, "train_tune", fake_train)
 
     events: list[str] = []
     real_eval = runner_mod.evaluate_on_holdout
@@ -125,10 +125,10 @@ def test_arm_candidate_with_rescorer_is_gated_on_calibrated_channel(
     cfg = config_from_dict({
         "planner": {"kind": "deterministic"},
         "dataset": str(root),
-        "lora": {"lambdas": [0.0, 1.0], "margin": 0.01, "min_images": 4},
+        "tune": {"lambdas": [0.0, 1.0], "margin": 0.01, "min_images": 4},
     })
     cand_file = tmp_path / "candidates.yaml"
-    cand_file.write_text("- id: adapt\n  axes: {lora: true, rescorer: true}\n"
+    cand_file.write_text("- id: adapt\n  axes: {tune: true, rescorer: true}\n"
                          "  rationale: adapt+rescore\n")
     run_rounds(root, out_dir=tmp_path / "run", planner="deterministic", rounds=1,
                cfg=cfg, candidates_file=cand_file,
@@ -144,10 +144,10 @@ def test_arm_candidate_with_rescorer_is_gated_on_calibrated_channel(
 
 
 # --- guard: baseline state of detector-state candidates ------------------------
-# lora (tail arms) and the crop classifier both swap **detector state** (weights,
-# artifact). When both arrive in one round, the winning lora arm can still be
+# tune arms and the crop classifier both swap **detector state** (weights,
+# artifact). When both arrive in one round, the winning tune arm can still be
 # loaded while the classifier is trained, has its τ estimated and is evaluated on
-# holdout. If that classifier wins, the champion is served without the lora arm
+# holdout. If that classifier wins, the champion is served without the tune arm
 # (on the current weights), so the recorded τ and holdout F do not match the
 # serving state.
 
@@ -185,7 +185,7 @@ def _detector_state_round(root, tmp_path, monkeypatch, candidates: str, fixed_by
     from agentic_configuration_search.config import config_from_dict
     from agentic_configuration_search.core.coco import Split
     from agentic_configuration_search.infer import gateway
-    from agentic_configuration_search.loop import adapt_round, tail_round
+    from agentic_configuration_search.loop import adapt_round, tune_round
     from agentic_configuration_search.loop.runner import run_rounds
 
     state = _FakeDetectorState()
@@ -200,8 +200,8 @@ def _detector_state_round(root, tmp_path, monkeypatch, candidates: str, fixed_by
                   "sources": ["full"]}
                  for a in by_path[str(p)].annotations] for p in image_paths]
 
-    def fake_train_tail(cfg, *, out_dir, **kw):
-        p = Path(out_dir) / "tuned_tail.pt"
+    def fake_train_tune(cfg, *, out_dir, **kw):
+        p = Path(out_dir) / "tuned.pt"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"stub")
         return p
@@ -220,7 +220,7 @@ def _detector_state_round(root, tmp_path, monkeypatch, candidates: str, fixed_by
         return real_cls(*a, **kw)
 
     monkeypatch.setattr(gateway, "infer_config", fake_infer)
-    monkeypatch.setattr(tail_round, "train_tail", fake_train_tail)
+    monkeypatch.setattr(tune_round, "train_tune", fake_train_tune)
     monkeypatch.setattr(adapt_round, "train_crop_classifier", fake_train_cls)
     monkeypatch.setattr(adapt_round, "run_classifier_candidate", spy_cls)
     _human_candidates_only(monkeypatch)
@@ -228,7 +228,7 @@ def _detector_state_round(root, tmp_path, monkeypatch, candidates: str, fixed_by
     cfg = config_from_dict({
         "planner": {"kind": "deterministic"},
         "dataset": str(root),
-        "lora": {"lambdas": [0.0, 1.0], "margin": 0.01, "min_images": 4},
+        "tune": {"lambdas": [0.0, 1.0], "margin": 0.01, "min_images": 4},
         # reuse off — candidates are told apart by their own artifact paths
         # (run-level reuse would give every candidate the same artifact)
         "crop_classifier": {"min_samples": 4, "min_background": 0, "margin": 0.01,
@@ -257,7 +257,7 @@ def _assert_state_is_champion(state, champion):
         f"blend λ {gateway.classifier_blend()} != champion {champion.get('adapt_lambda')}")
 
 
-_LORA_AND_CLS = ("- id: adapt\n  axes: {lora: true}\n  rationale: adapt\n"
+_TUNE_AND_CLS = ("- id: adapt\n  axes: {tune: true}\n  rationale: adapt\n"
                  "- id: fixcls\n  axes: {crop_classifier: true}\n  rationale: fix\n")
 
 
@@ -267,14 +267,14 @@ def _either_fixes(s):
 
 def test_classifier_candidate_runs_on_champion_weights(root, tmp_path, monkeypatch):
     """A classifier candidate must be trained and evaluated on the **champion's
-    weights** — the winning arm of an earlier lora candidate must not stay loaded."""
+    weights** — the winning arm of an earlier tune candidate must not stay loaded."""
     _, result, seen = _detector_state_round(root, tmp_path, monkeypatch,
-                                            _LORA_AND_CLS, _either_fixes)
+                                            _TUNE_AND_CLS, _either_fixes)
     assert "r1_human_adapt" in result.decisions[1]["evaluated"], \
-        "lora candidate did not pass its arm gate — scenario invalid"
+        "tune candidate did not pass its arm gate — scenario invalid"
     assert seen, "classifier candidate did not run — scenario invalid"
     assert all(w is None for w in seen), (
-        "classifier candidate ran on a lora arm — if adopted, its τ and holdout F "
+        "classifier candidate ran on a tune arm — if adopted, its τ and holdout F "
         f"do not match the serving state (champion weights) (observed: {seen})")
 
 
@@ -282,11 +282,11 @@ def test_detector_ends_round_in_champion_state(root, tmp_path, monkeypatch):
     """At the end of the round the detector must hold the **final champion's**
     weights and artifact — the next round's diagnosis runs on top of it."""
     state, result, _ = _detector_state_round(root, tmp_path, monkeypatch,
-                                             _LORA_AND_CLS, _either_fixes)
+                                             _TUNE_AND_CLS, _either_fixes)
     _assert_state_is_champion(state, result.champion)
 
 
-@pytest.mark.parametrize("axis", ["crop_classifier", "lora"])
+@pytest.mark.parametrize("axis", ["crop_classifier", "tune"])
 def test_detector_keeps_winner_state_when_later_candidate_restores(
         axis, root, tmp_path, monkeypatch):
     """Two detector-state candidates on the same axis where **the first one wins**:

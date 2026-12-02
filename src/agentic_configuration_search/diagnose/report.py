@@ -111,7 +111,7 @@ def attempts(hist: list[dict]) -> list[dict]:
     """Candidate attempts per round — increments against the champion at the
     **start of the round** (by requested axes).
 
-    A candidate left as two rows (lora/classifier arms: a screen row and a
+    A candidate left as two rows (tune/classifier arms: a screen row and a
     rejection row) is merged into the rejection row — so the outcome is not
     counted twice."""
     out = []

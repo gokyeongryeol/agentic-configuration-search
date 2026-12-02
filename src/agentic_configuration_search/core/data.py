@@ -51,7 +51,7 @@ class Dataset:
     root: Path
     ontology: Ontology
     train: Split      # full train — prompt mining, FP/FN diagnosis
-    fit_train: Split    # training for YOLOE tail fine-tune (lora axis), rescorer and crop classifier
+    fit_train: Split    # training for the YOLOE fine-tune (tune axis), rescorer and crop classifier
                         # (the loop may swap in a subset — fitting.subsample)
     fit_dev: Split      # scoring grids, λ, α (screen)
     holdout: Split      # τ_c estimation, adoption, saturation

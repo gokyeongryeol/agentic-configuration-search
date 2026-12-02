@@ -151,15 +151,15 @@ def test_rescorer_without_embeddings_skips_as_identity(big_root, tmp_path,
     assert "r1_human_try_rescorer" in out.decisions[1]["skipped"]
 
 
-def test_lora_without_deps_skips_and_records(big_root, tmp_path, monkeypatch):
-    """In a run without detector_hooks, lora candidates are skipped — recorded in tried to prevent re-proposal."""
+def test_tune_without_deps_skips_and_records(big_root, tmp_path, monkeypatch):
+    """In a run without detector_hooks, tune candidates are skipped — recorded in tried to prevent re-proposal."""
     monkeypatch.setattr(gateway, "infer_config", _fake_infer(_gt_lookup(big_root)))
     cand_file = tmp_path / "candidates.yaml"
     cand_file.write_text(
-        "- id: try_lora\n  axes: {lora: true}\n  rationale: try adaptation\n")
+        "- id: try_tune\n  axes: {tune: true}\n  rationale: try adaptation\n")
     out = run_rounds(big_root, out_dir=tmp_path / "run", planner="deterministic",
                      rounds=1, candidates_file=cand_file, **_fakes())
-    assert "r1_human_try_lora" in out.decisions[1]["skipped"]
+    assert "r1_human_try_tune" in out.decisions[1]["skipped"]
 
 
 def test_quantity_axes_override_mine_quota(big_root, tmp_path, monkeypatch):
@@ -323,21 +323,21 @@ def test_resume_honors_saturation_and_writes_summary(big_root, tmp_path,
 
 
 def test_server_state_routing_is_increment_based():
-    """lora/crop_classifier routing is based on axes **newly turned on** relative to the champion —
+    """tune/crop_classifier routing is based on axes **newly turned on** relative to the champion —
     (1) turning both on at once is rejected as compound (unattributable), (2) a single increment of
     the other axis on top of a champion that already holds one is allowed via that arm (sequential
-    composition), (3) pure inheritance uses normal wiring (no needless rerun of the LoRA grid)."""
+    composition), (3) pure inheritance uses normal wiring (no needless rerun of the tune grid)."""
     from agentic_configuration_search.loop.runner import _route_detector_state
 
-    both = {"lora": True, "crop_classifier": True}
+    both = {"tune": True, "crop_classifier": True}
     assert _route_detector_state(both, {}) == "compound"
-    assert _route_detector_state(both, {"lora": True}) == "classifier"
-    assert _route_detector_state(both, {"crop_classifier": True}) == "lora"
-    assert _route_detector_state({"lora": True, "alias": "vlm"},
-                               {"lora": True}) == "wired"
+    assert _route_detector_state(both, {"tune": True}) == "classifier"
+    assert _route_detector_state(both, {"crop_classifier": True}) == "tune"
+    assert _route_detector_state({"tune": True, "alias": "vlm"},
+                               {"tune": True}) == "wired"
     assert _route_detector_state({"crop_classifier": True, "alias": "vlm"},
                                {"crop_classifier": True}) == "wired"
-    assert _route_detector_state({"lora": True}, {}) == "lora"
+    assert _route_detector_state({"tune": True}, {}) == "tune"
     assert _route_detector_state({"crop_classifier": True}, {}) == "classifier"
     assert _route_detector_state({"alias": "vlm"}, {}) == "wired"
 
@@ -348,13 +348,13 @@ def test_winner_axes_drop_stale_rescorer_label():
     so a rescorer refit can be re-proposed as a new increment in later rounds."""
     from agentic_configuration_search.loop.runner import _winner_axes
 
-    ax, dropped = _winner_axes({"axes": {"rescorer": True, "lora": True},
+    ax, dropped = _winner_axes({"axes": {"rescorer": True, "tune": True},
                                 "rescorer_path": None})
-    assert ax["rescorer"] is False and ax["lora"] is True and dropped
+    assert ax["rescorer"] is False and ax["tune"] is True and dropped
     ax, dropped = _winner_axes({"axes": {"rescorer": True},
                                 "rescorer_path": "settings/c/rescorer.json"})
     assert ax["rescorer"] is True and not dropped
-    ax, dropped = _winner_axes({"axes": {"lora": True, "rescorer": False}})
+    ax, dropped = _winner_axes({"axes": {"tune": True, "rescorer": False}})
     assert ax["rescorer"] is False and not dropped
 
 
@@ -364,7 +364,7 @@ def test_measured_axes_follow_the_refit_outcome():
     ends as identity — history, dedup and champion treat these axes as ground truth."""
     from agentic_configuration_search.loop.runner import _measured_axes
 
-    ax = {"lora": True, "rescorer": True, "crop_classifier": True, "alias": "vlm"}
+    ax = {"tune": True, "rescorer": True, "crop_classifier": True, "alias": "vlm"}
     assert _measured_axes(ax, rescorer=True) == ax          # refit succeeded = unchanged
     off = _measured_axes(ax, rescorer=False)
     assert off["rescorer"] is False
@@ -397,7 +397,7 @@ def test_missing_llm_hooks_skip_dependent_axes():
 
     alias needs refine_alias_fn and text_negatives needs refine_negatives_fn (safety-rule
     check) to build material. Without them materialize raises in _require, but by then mining
-    has already started and round budget is spent — same discipline as filtering out LoRA
+    has already started and round budget is spent — same discipline as filtering out tune
     candidates up front when detector_hooks is not injected."""
     from agentic_configuration_search.loop.runner import _missing_hook
 
@@ -565,25 +565,25 @@ def test_diagnosis_uses_configured_small_object_cut(big_root, tmp_path, monkeypa
     assert "missed_small" in kinds(tmp_path / "b", 0.9)
 
 
-def test_untrainable_lora_never_reaches_tail_round(big_root, tmp_path, monkeypatch):
-    """If fit_train has fewer than lora.min_images images, a lora candidate is recorded
-    as invalid_axes at sanitization and never reaches the tail round (training wiring)."""
+def test_untrainable_tune_never_reaches_tune_round(big_root, tmp_path, monkeypatch):
+    """If fit_train has fewer than tune.min_images images, a tune candidate is recorded
+    as invalid_axes at sanitization and never reaches the tune round (training wiring)."""
     import json as _json
 
     from agentic_configuration_search.config import config_from_dict
-    from agentic_configuration_search.loop import tail_round
+    from agentic_configuration_search.loop import tune_round
 
     monkeypatch.setattr(gateway, "infer_config", _fake_infer(_gt_lookup(big_root)))
-    monkeypatch.setattr(tail_round, "run_tail_candidate", lambda *a, **k: (
-        _ for _ in ()).throw(AssertionError("reached the tail round")))
+    monkeypatch.setattr(tune_round, "run_tune_candidate", lambda *a, **k: (
+        _ for _ in ()).throw(AssertionError("reached the tune round")))
 
     def llm(messages, **kw):
-        return {"candidates": [{"id": "l", "axes": {"lora": True}, "rationale": "x"},
+        return {"candidates": [{"id": "l", "axes": {"tune": True}, "rationale": "x"},
                                {"id": "t", "axes": {"tiling": 2}, "rationale": "y"}],
                 "stop": False}
 
     cfg = config_from_dict({"dataset": str(big_root), "planner": {"kind": "llm"},
-                            "lora": {"min_images": 50}})
+                            "tune": {"min_images": 50}})
     run_rounds(big_root, out_dir=tmp_path / "run", planner="llm", llm_chat=llm,
                rounds=1, cfg=cfg, **_fakes())
     hist = [_json.loads(l) for l in
@@ -812,7 +812,7 @@ def test_compact_history_carries_unused_axes():
 
 
 def test_unused_record_is_shared_by_all_candidate_paths():
-    """Plain candidates and the lora and classifier arms all record unused_axes
+    """Plain candidates and the tune and classifier arms all record unused_axes
     through the same helper."""
     import inspect
     from agentic_configuration_search.loop import runner
@@ -826,7 +826,7 @@ def test_unused_record_is_shared_by_all_candidate_paths():
 
 
 def test_source_record_is_shared_by_all_candidate_paths():
-    """The source of carried and human candidates stays on plain, lora-arm and
+    """The source of carried and human candidates stays on plain, tune-arm and
     classifier-arm rows alike — the report judges carry only by source, so a
     missing source on an arm row drops it from the carry results table."""
     import inspect
@@ -1049,48 +1049,48 @@ def test_compact_history_shows_requested_delta():
 
 
 def test_turning_off_champion_detector_state_is_rejected():
-    """A candidate that turns off the champion's lora or crop_classifier is
+    """A candidate that turns off the champion's tune or crop_classifier is
     routed "off" — detector state (weights, artifact) is not unloaded per
     candidate, so measuring it through normal wiring would put an off label on
     a result measured with the state loaded."""
     from agentic_configuration_search.loop.runner import _route_detector_state
-    champ = {"lora": True, "crop_classifier": True}
-    assert _route_detector_state({"lora": False, "crop_classifier": True}, champ) == "off"
-    assert _route_detector_state({"lora": True, "crop_classifier": False}, champ) == "off"
+    champ = {"tune": True, "crop_classifier": True}
+    assert _route_detector_state({"tune": False, "crop_classifier": True}, champ) == "off"
+    assert _route_detector_state({"tune": True, "crop_classifier": False}, champ) == "off"
     # turning off comes before newly turning another axis on
-    assert _route_detector_state({"lora": False, "crop_classifier": True},
-                                 {"lora": True}) == "off"
+    assert _route_detector_state({"tune": False, "crop_classifier": True},
+                                 {"tune": True}) == "off"
     # changing another axis while inheriting them is still normal wiring
     assert _route_detector_state({**champ, "alias": "vlm"}, champ) == "wired"
 
 
-def test_candidate_turning_off_lora_is_skipped_not_adopted(big_root, tmp_path,
+def test_candidate_turning_off_tune_is_skipped_not_adopted(big_root, tmp_path,
                                                            monkeypatch):
-    """A candidate with an explicit {lora: false} is rejected as
-    detector_state_off without holdout evaluation, and the champion's lora label
+    """A candidate with an explicit {tune: false} is rejected as
+    detector_state_off without holdout evaluation, and the champion's tune label
     and weights stay."""
     import json as _json
     monkeypatch.setattr(gateway, "infer_config", _fake_infer(_gt_lookup(big_root)))
     run = tmp_path / "run"
     run_rounds(big_root, out_dir=run, planner="deterministic", rounds=0, **_fakes())
     ch = _json.loads((run / "champion.json").read_text())
-    ch["axes"]["lora"] = True
+    ch["axes"]["tune"] = True
     ch["weights"] = str(tmp_path / "w.pt")
     (run / "champion.json").write_text(_json.dumps(ch))
     h = _hist(run)
-    h[0]["champion"]["axes"]["lora"] = True
+    h[0]["champion"]["axes"]["tune"] = True
     (run / "history.jsonl").write_text("\n".join(_json.dumps(e) for e in h) + "\n")
     hooks = {"weights_ctl": lambda w: None, "adapt_ctl": lambda a: None,
              "repo_root": tmp_path, "base_weights": tmp_path / "base.pt"}
     human = tmp_path / "c.yaml"
-    human.write_text("- {id: ex, axes: {exemplar: base, lora: false}}\n")
+    human.write_text("- {id: ex, axes: {exemplar: base, tune: false}}\n")
     out = run_rounds(big_root, out_dir=run, planner="deterministic", rounds=1,
                      resume=True, candidates_file=human, detector_hooks=hooks, **_fakes())
     rec = {c["id"]: c for c in _hist(run)[1]["candidates"]}["r1_human_ex"]
-    assert rec["skipped"] == "detector_state_off" and "lora" in rec["note"]
+    assert rec["skipped"] == "detector_state_off" and "tune" in rec["note"]
     assert "human_ex" not in (out.decisions[-1].get("evaluated") or {})
     ch2 = _json.loads((run / "champion.json").read_text())
-    assert ch2["axes"]["lora"] is True and ch2["weights"] == str(tmp_path / "w.pt")
+    assert ch2["axes"]["tune"] is True and ch2["weights"] == str(tmp_path / "w.pt")
 
 
 def test_prompt_says_detector_state_axes_stay_on():

@@ -74,20 +74,20 @@ DEFAULT_SUP_IOU = 0.5   # default suppression IoU when negative channels exist
 DEFAULT_CONF_FLOOR = 0.001
 _VOCAB_CACHE_MAX = 8    # cap on the (queries fingerprint → vocabulary) cache
 
-# Tail fine-tune arm descriptor (produced by fitting.tail, consumed here) —
-# {"kind": ARM_KIND, "tuned": <absolute path to subset .pt>, "lam": λ}.
-ARM_KIND = "yoloe_tail_arm"
+# Tune arm descriptor (produced by fitting.tune, consumed here) —
+# {"kind": ARM_KIND, "tuned": <absolute path to delta .pt>, "lam": λ}.
+ARM_KIND = "yoloe_tune_arm"
 
 
 def read_arm(path) -> dict:
     """Load/validate an arm descriptor — {"tuned": Path, "lam": float}."""
     obj = json.loads(Path(path).read_text())
     if obj.get("kind") != ARM_KIND:
-        raise ValueError(f"{path}: not a yoloe tail arm descriptor "
+        raise ValueError(f"{path}: not a yoloe tune arm descriptor "
                          f"(kind={obj.get('kind')!r})")
     tuned = Path(obj["tuned"])
     if not tuned.exists():
-        raise FileNotFoundError(f"{path}: tuned subset not found — {tuned}")
+        raise FileNotFoundError(f"{path}: tuned delta not found — {tuned}")
     return {"tuned": tuned, "lam": float(obj["lam"])}
 
 
@@ -170,7 +170,7 @@ class YoloeClient:
         self._backend = backend
         self._vocab: dict[str, tuple] = {}       # queries fingerprint → channels/floor
         self._applied_key: Optional[str] = None  # vocabulary loaded in backend
-        self._weights: Optional[str] = None      # current tail arm descriptor (None=base)
+        self._weights: Optional[str] = None      # current tune arm descriptor (None=base)
         self._adapt_root: Optional[str] = None   # crop classifier artifact (None=off)
         self._reclassifier = None
         self._reclassifier_factory = (reclassifier_factory
@@ -202,7 +202,7 @@ class YoloeClient:
     def set_weights(self, weights=None) -> None:
         """Swap serving weights (the loop's weights_ctl).
 
-        weights: tail arm descriptor path (fitting.tail) or None (= base).
+        weights: tune arm descriptor path (fitting.tune) or None (= base).
         A swap invalidates vocabulary embeddings (get_text_pe/VPE pass through
         the head) — the next predict recomputes them."""
         target = str(weights) if weights else None
@@ -504,10 +504,10 @@ class _UltralyticsBackend:
 
     @_preserve_cuda_visibility()
     def load_weights(self, weights: Optional[str]) -> None:
-        """Apply a tail arm descriptor (or None = base) to the serving model.
+        """Apply a tune arm descriptor (or None = base) to the serving model.
 
         For determinism, always **rebuild from the base checkpoint**, then
-        overlay the tuned subset as θ_λ = (1−λ)·θ_base + λ·θ_tuned — no drift
+        overlay the tuned delta as θ_λ = (1−λ)·θ_base + λ·θ_tuned — no drift
         accumulates across swaps, and λ=0/None is bit-exact base. Capture
         instrumentation is reinstalled on the new head."""
         import torch
@@ -522,17 +522,17 @@ class _UltralyticsBackend:
             interp = {}
             for k, v in tuned.items():
                 if k not in base:
-                    raise RuntimeError(f"tail arm key {k!r} not in base — "
-                                       "checkpoint/boundary mismatch")
+                    raise RuntimeError(f"tune arm key {k!r} not in base — "
+                                       "checkpoint mismatch")
                 if base[k].shape != v.shape:
-                    raise RuntimeError(f"tail arm key {k!r} shape mismatch "
+                    raise RuntimeError(f"tune arm key {k!r} shape mismatch "
                                        f"({tuple(v.shape)} vs "
                                        f"{tuple(base[k].shape)}) — checkpoint did not pass "
                                        "the worker's shape filter")
                 b = base[k].float()
                 interp[k] = ((1.0 - lam) * b + lam * v.float()).to(base[k].dtype)
             self.model.model.load_state_dict(interp, strict=False)
-            log.info("applied yoloe tail arm: λ=%g, keys=%d (%s)",
+            log.info("applied yoloe tune arm: λ=%g, keys=%d (%s)",
                      lam, len(interp), weights)
         else:
             log.info("restored yoloe base weights")

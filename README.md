@@ -69,7 +69,7 @@ rounds, or the `rounds` cap (the planner never stops the run).
 ## Search axes
 
 Every axis has a value that equals the current behavior exactly when off (the
-first value). To leave axes out, `search.disabled_axes: [lora, tiling]`;
+first value). To leave axes out, `search.disabled_axes: [tune, tiling]`;
 details in the [axis reference](docs/design.md#axis-reference).
 
 | axis | values | what it does |
@@ -80,7 +80,7 @@ details in the [axis reference](docs/design.md#axis-reference).
 | `visual_negatives` | `false` · `fp_crop` · `gt_crop` · `background` | crops from the same mining sources as `text_negatives` as negative image prompts (needs `exemplar`). Count `visual_negative_k` |
 | `rescorer` | `false` · `true` | discriminator score calibration (per-class α, `rescorer.alphas`) |
 | `crop_classifier` | `false` · `true` | SigLIP2+LoRA class probabilities blended into each box's class and score over a λ grid |
-| `lora` | `false` · `true` | YOLOE tail fine-tune interpolated with the base (`lora.lambdas`, λ=0 is the base) |
+| `tune` | `false` · `true` | YOLOE full fine-tune (backbone at 0.1× lr, neck, head; fixed length — at least 2500 optimizer steps, rounded up to whole epochs — no early stopping) interpolated with the base (`tune.lambdas`, λ=0 is the base) |
 | `tiling` | `false` · 2–6 | g×g tile inference, then merge. 1+g² forwards per image |
 
 ## Common settings
@@ -96,12 +96,12 @@ details in the [axis reference](docs/design.md#axis-reference).
 | `planner.launch.max_model_len` | 32768 | planner server context — the basis of the prompt budget (the value an attached server reports wins) |
 | `gate.min_delta` | 0.005 | minimum Δ for adoption |
 | `saturation.rounds` | 3 | stagnant rounds before stopping |
-| `detector.device` · `mine.device` · `lora.device` | `cuda:0` · `cuda:0` · `cuda:0` | GPU placement (keep off the planner's GPU) |
-| `subsample.max_images` · `subsample.center_ratio` | 500 · 0.1 | when fit_train is large, train lora, the rescorer and the classifier on a subset that covers the GT embedding clusters. null = off |
+| `detector.device` · `mine.device` · `tune.device` | `cuda:0` · `cuda:0` · `cuda:0` | GPU placement (keep off the planner's GPU) |
+| `subsample.max_images` · `subsample.center_ratio` | 500 · 0.1 | when fit_train is large, train tune, the rescorer and the classifier on a subset that covers the GT embedding clusters. null = off |
 | `rescorer.fit_threads` | 8 | rescorer discriminator (GBDT) fit threads — same result, less time |
 | `rescorer.max_train_rows` | 100000 | rescorer discriminator training row cap (every TP, FPs stratified + weighted). null = no cap |
 
-The lora and crop_classifier axes swap the in-process detector's state (tail
+The tune and crop_classifier axes swap the in-process detector's state (tuned
 weights, classifier artifact) through controls the CLI wires in.
 
 ## Outputs
@@ -115,7 +115,7 @@ runs/<dataset>/run/
   champion_eval.json  holdout evaluation, tau_test
   rounds/round_NNN/   proposal, settings/<cand>/, screen, eval, decision, diagnosis
   rounds/final/       final champion diagnosis + residual.json
-  lora_cache/         tail training output — lora candidates with the same training inputs reuse it
+  tune_cache/         tune training output — tune candidates with the same training inputs reuse it
   classifier_cache/   crop classifier artifact — trained once per run, later proposals reuse it
   report.md           run report without technical terms — data → how it improved → what is left → more data
   report_assets/      report figures (chart PNGs, photo JPEGs)
@@ -150,7 +150,7 @@ Layers `core ← clients ← infer ← fitting ← eval ← diagnose ← planner
 | `core/` | dataset loading and split roles, COCO I/O, metrics and threshold estimation, tiling |
 | `clients/` | in-process YOLOE client, vLLM chat client, the detector response contract |
 | `infer/` | `gateway.py` (the single path for all detector inference), query and phrase assembly, embedder |
-| `fitting/` | material mining (`mine.py`), rescorer, tail fine-tune, crop classifier |
+| `fitting/` | material mining (`mine.py`), rescorer, tune (detector fine-tune), crop classifier |
 | `eval/` | screen (fit_dev), holdout evaluation and the adoption gate (`evaluate.py`) |
 | `diagnose/` | FP/FN cause classification, VLM notes, residual analysis, ledger readers (`report.py`), run report (`story.py`) |
 | `planner/` | axes schema, deterministic and LLM planners, tiling gate, axis ledger, axis status and axis board |

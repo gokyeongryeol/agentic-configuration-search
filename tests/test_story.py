@@ -13,7 +13,7 @@ from tests.test_report import finished_run  # noqa: F401 — fixture reuse
 PKG = Path(story.__file__).parents[1]
 # technical terms that must not reach a non-technical reader (only ones that do not clash
 # with class or file names)
-JARGON = ("micro", "F(β)", "holdout", "fit_dev", "fit_train", "LoRA", "lora",
+JARGON = ("micro", "F(β)", "holdout", "fit_dev", "fit_train", "LoRA", "tune",
           "rescorer", "threshold", "gate", "exemplar", "tiling", "baseline",
           "champion", "FP", "FN", "λ")
 
@@ -44,9 +44,9 @@ def test_vocab_covers_every_axis_error_kind_and_skip_reason():
 
 
 def test_strategy_label_is_plain():
-    assert story.strategy_label({"lora": True}) == "Extra training on this data"
+    assert story.strategy_label({"tune": True}) == "Extra training on this data"
     assert story.strategy_label({"tiling": 3}) == "Zoom into parts of the photo (3×3)"
-    assert story.strategy_label({"rescorer": False, "lora": True}) == \
+    assert story.strategy_label({"rescorer": False, "tune": True}) == \
         "Extra training on this data + drop second review"
     assert story.strategy_label({"exemplar_base_k": 4}) == "Show example photos (different number)"
 

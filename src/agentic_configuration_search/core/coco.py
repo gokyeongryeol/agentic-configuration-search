@@ -60,7 +60,7 @@ def normalize_aliases(aliases: dict | None) -> dict[str, str]:
 @dataclass
 class ClassDef:
     """One class. `name` is the normalized name (`prompt_name`) the whole pipeline
-    uses (queries, tail training captions, material keys, planner); `raw_name` is
+    uses (queries, tune training captions, material keys, planner); `raw_name` is
     the original name written in the dataset — used only for human-facing output
     (predictions.json of scripts/predict.py). Empty means the same as name."""
     id: int
