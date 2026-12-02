@@ -332,3 +332,30 @@ def test_scripts_refuse_a_config_on_another_metric(finished_run, tmp_path):
         check_run_scoring(other, *own)
         with pytest.raises(ValueError):
             check_run_scoring(other, "micro", 1.0)
+
+
+def test_a_run_with_old_score_keys_reads_as_micro(finished_run, tmp_path):
+    """A run written with micro_f_beta keys and no objective/β record is read through
+    core.io.upgrade_score_keys — trajectory and ab_compare give the same values, as micro, β = 1."""
+    import shutil
+    from agentic_configuration_search.diagnose.report import trajectory
+    old = tmp_path / "old"
+    shutil.copytree(finished_run, old)
+    for name in ("history.jsonl", "champion.json"):
+        p = old / name
+        if not p.exists():
+            continue
+        text = p.read_text().replace("objective_f", "micro_f_beta")
+        if name == "history.jsonl":
+            rows = [_json.loads(x) for x in text.splitlines()]
+            for r in rows:
+                r["champion"].pop("objective", None)
+                r["champion"].pop("beta", None)
+            text = "".join(_json.dumps(r) + "\n" for r in rows)
+        p.write_text(text)
+    assert "objective_f" not in (old / "history.jsonl").read_text()
+    new, was = trajectory(finished_run), trajectory(old)
+    assert (was["baseline_objective_f"], was["final_objective_f"]) == \
+        (new["baseline_objective_f"], new["final_objective_f"])
+    assert was["objective"] == "micro" and was["beta"] == 1.0
+    assert ab_compare(finished_run, old)["winner"] == "tie"

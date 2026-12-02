@@ -36,3 +36,13 @@ def test_scripts_check_the_runs_scoring_and_score_on_it():
     assert "objective=cfg.objective" in _call(replay, "LLMPlanner")
     predict = (SCRIPTS / "predict.py").read_text()
     assert re.search(r"records_objective_f\([^)]*objective=cfg\.objective", predict, re.S)
+
+
+def test_scripts_read_old_score_keys():
+    """predict and ablate read champion.json (and ablate champion_eval.json) through
+    core.io.upgrade_score_keys, so a run with micro_f_beta keys still replays."""
+    predict = (SCRIPTS / "predict.py").read_text()
+    assert 'upgrade_score_keys(json.loads((run_dir / "champion.json").read_text()))' in predict
+    ablate = (SCRIPTS / "ablate.py").read_text()
+    assert 'upgrade_score_keys(json.loads((run_dir / "champion.json").read_text()))' in ablate
+    assert re.search(r'upgrade_score_keys\(json\.loads\(\s*\(run_dir / "champion_eval\.json"\)', ablate)
