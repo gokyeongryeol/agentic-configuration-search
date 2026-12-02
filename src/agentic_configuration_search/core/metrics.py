@@ -223,8 +223,8 @@ def estimate_f_beta_threshold(per_image: list[dict], category_id: int, *,
     point within the range F(beta) cannot distinguish (_max_margin_threshold).
 
     A class whose F(beta) never exceeds 0 at any candidate only gets a warning
-    and its threshold is left unchanged — blocking it here would erase the class
-    from later rounds' diagnosis and recovery signals.
+    and its threshold is left unchanged. Whether to turn a class off is decided
+    on micro F(beta) (refine_micro_thresholds).
     """
     scores = sorted({float(d["score"]) for rec in per_image for d in rec["detections"]
                      if d["category_id"] == category_id})
@@ -258,6 +258,70 @@ def estimate_f_beta_threshold(per_image: list[dict], category_id: int, *,
                     "unreliable",
                     category_id, len(scores), best_thr)
     return best_thr, max(best_f1, 0.0)
+
+
+# the threshold that turns a class off — scores are in [0, 1], so no detection reaches it
+OFF_THRESHOLD = 1.0 + 1e-6
+
+
+def refine_micro_thresholds(per_image: list[dict], thresholds: dict[int, float],
+                            category_ids: list[int], *, iou_thr: float, beta: float = 1.0,
+                            max_candidates: int = 50, min_gain: float = 0.0,
+                            max_rounds: int = 5) -> dict[int, float]:
+    """Coordinate ascent that raises **micro F(beta)** directly, starting from the
+    per-class F(beta)-max thresholds.
+
+    Looking only at per-class F, a class the detector barely hits (say 2 TP and
+    398 FP, F≈0.01) still picks a low τ with F > 0 and keeps its FPs — a large
+    loss in micro F. The moment its TPs drop to 0 (F = 0) its τ jumps to a high
+    default and the FPs vanish at once, so a few TPs swing micro F. Here the other
+    classes' τ is held fixed and one class at a time moves to the τ with the
+    highest micro F (turning it off = OFF_THRESHOLD is a candidate), until
+    nothing moves.
+
+    A class of category_ids that is not in `thresholds` enters micro at its floor
+    (no τ). A class moves only when micro F rises by more than `min_gain` (so it
+    does not wander inside a tie). Matching is _class_match_table — the same
+    greedy matching as records_micro_f_beta.
+    """
+    b2 = float(beta) ** 2
+    tables = {int(c): _class_match_table(per_image, int(c), iou_thr) for c in category_ids}
+
+    def counts(c: int, t: float) -> np.ndarray:
+        s, m, n = tables[c]
+        keep = s >= t
+        tp = int(np.count_nonzero(m & keep))
+        return np.array([tp, int(np.count_nonzero(keep)) - tp, n - tp], dtype=float)
+
+    def f(tot: np.ndarray) -> float:
+        tp, fp, fn = tot
+        den = (1 + b2) * tp + b2 * fn + fp
+        return float((1 + b2) * tp / den) if den > 0 else 0.0
+
+    tau = {int(c): float(t) for c, t in thresholds.items()}
+    fixed = [int(c) for c in category_ids if int(c) not in tau]
+    cand = {c: (_threshold_candidates(sorted(set(tables[c][0].tolist())), max_candidates)
+                + [OFF_THRESHOLD]) if c in tables else [tau[c]] for c in tau}
+    for _ in range(max_rounds):
+        moved = False
+        for c in sorted(tau):
+            if c not in tables:
+                continue
+            rest = sum((counts(o, tau[o]) for o in tau if o != c and o in tables),
+                       np.zeros(3)) \
+                + sum((counts(o, float("-inf")) for o in fixed), np.zeros(3))
+            now = f(rest + counts(c, tau[c]))
+            best_t, best_f = tau[c], now
+            for t in cand[c]:
+                v = f(rest + counts(c, t))
+                if v > best_f:
+                    best_t, best_f = t, v
+            if best_f > now + min_gain:
+                tau[c] = float(best_t)
+                moved = True
+        if not moved:
+            break
+    return tau
 
 
 def brier(prob, label) -> float:

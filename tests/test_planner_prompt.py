@@ -759,8 +759,8 @@ def test_board_champion_column_uses_json_values_and_skips_empty_sources():
 def test_missed_small_block_lists_only_grids_above_the_champion():
     from agentic_configuration_search.planner.llm import _small_block
     diag = {"train": {"fn": [{"kind": "missed_small", "size_ratio": 0.02}]}}
-    text = _small_block(diag, 0.5, grids_open=[4, 5])
-    assert "grid 4:" in text and "grid 5:" in text and "grid 2:" not in text
+    text = _small_block(diag, 0.5, grids_open=[3, 4])
+    assert "grid 3:" in text and "grid 4:" in text and "grid 2:" not in text
 
 
 def test_blocked_axis_says_why_when_every_value_is_empty():

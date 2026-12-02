@@ -124,7 +124,7 @@ def test_reask_is_capped_and_can_be_disabled(big_root, tmp_path, monkeypatch):  
     chat, calls, _ = _planner_chat(_cands(("t2", {"tiling": 2})),
                                    _cands(("t3", {"tiling": 3})),
                                    _cands(("t4", {"tiling": 4})),
-                                   _cands(("t5", {"tiling": 5})))
+                                   _cands(("t4v", {"tiling": 4, "alias": "vlm"})))
     out = run_rounds(big_root, out_dir=tmp_path / "two", llm_chat=chat, rounds=1,
                      cfg=_cfg(big_root, rounds=1, planner={"max_reasks": 2}), **_fakes())
     assert len(calls) == 3                               # first proposal + 2 re-asks

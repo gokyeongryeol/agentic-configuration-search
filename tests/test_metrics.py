@@ -297,3 +297,49 @@ def test_fn_records_carry_size_ratio():
                       w=4000, h=3000)]
     fn = metrics.classify_errors(per_image, {1: 0.5}, iou_thr=IOU)["fn"][0]
     assert fn["size_ratio"] == pytest.approx(0.0115, abs=1e-4)
+
+
+def _junk_class_image(i):
+    """Class 1 is hit well. Class 2 has GT but is barely hit and gives many FPs."""
+    gts = [{"box": [10, 10, 30, 30], "category_id": 1},
+           {"box": [50, 50, 70, 70], "category_id": 2}]
+    dets = [_d([10, 10, 30, 30], 0.9, 1)]
+    dets += [_d([80 + k, 0, 90 + k, 10], 0.2, 2) for k in range(5)]        # 5 FPs per image
+    if i == 0:
+        dets.append(_d([50, 50, 70, 70], 0.2, 2))                           # a TP in one image only
+    return _rec(dets, gts)
+
+
+def test_micro_refinement_turns_off_a_class_whose_fps_sink_micro_f():
+    """By per-class F alone, class 2 picks τ 0.2 with F > 0 and keeps 50 FPs — the
+    micro F refinement turns that class off (OFF_THRESHOLD). Class 1, hit well, stays."""
+    recs = [_junk_class_image(i) for i in range(10)]
+    per_class = {c: metrics.estimate_f_beta_threshold(recs, c, floor=0.03, max_candidates=50,
+                                                      iou_thr=IOU)[0] for c in (1, 2)}
+    assert per_class[2] == pytest.approx(0.2)
+    tau = metrics.refine_micro_thresholds(recs, per_class, [1, 2], iou_thr=IOU)
+    assert tau[1] == per_class[1] and tau[2] == metrics.OFF_THRESHOLD
+
+    def micro(t):
+        cut = [_rec([d for d in r["detections"] if d["score"] >= t[d["category_id"]]], r["gts"])
+               for r in recs]
+        return metrics.records_micro_f_beta(cut, [1, 2], iou_thr=IOU)
+    assert micro(tau) > micro(per_class) + 0.2
+
+
+def test_micro_refinement_keeps_thresholds_that_are_already_best():
+    per_image = [_rec(
+        dets=[_d([10, 10, 30, 30], 0.9, 1), _d([0, 80, 10, 95], 0.3, 1),
+              _d([50, 50, 70, 70], 0.8, 2), _d([80, 0, 95, 10], 0.2, 2)],
+        gts=[{"box": [10, 10, 30, 30], "category_id": 1},
+             {"box": [50, 50, 70, 70], "category_id": 2}])]
+    tau = {1: 0.9, 2: 0.8}
+    assert metrics.refine_micro_thresholds(per_image, tau, [1, 2], iou_thr=IOU) == tau
+
+
+def test_micro_refinement_ignores_threshold_classes_outside_the_micro_set():
+    """A τ of a class outside category_ids is kept and left out of micro F."""
+    rec = {"detections": [{"box": [0, 0, 10, 10], "score": 0.9, "category_id": 1}],
+           "gts": [{"box": [0, 0, 10, 10], "category_id": 1}]}
+    out = metrics.refine_micro_thresholds([rec], {1: 0.5, 9: 0.3}, [1], iou_thr=0.5)
+    assert out[9] == 0.3 and out[1] <= 0.9

@@ -343,7 +343,7 @@ def test_digest_skips_folded_and_lower_tiling_grids():
     champ = validate_axes({"tiling": 3})
     line = _digest_lines(diag, champion=champ)[0]
     assert "tiling" in line                                # 4 and up remain
-    assert _digest_lines(diag, champion=validate_axes({"tiling": 6}))[0].endswith(NONE_NOW)
+    assert _digest_lines(diag, champion=validate_axes({"tiling": 4}))[0].endswith(NONE_NOW)
 
 
 def test_empty_inherited_axis_is_not_charged_to_the_champion_value():

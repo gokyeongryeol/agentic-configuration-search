@@ -726,6 +726,7 @@ def test_tiling_axis_is_grid_value():
     planner picks the zoom directly and raises it when it falls short. The code sets the range."""
     from agentic_configuration_search.planner.axes import AXES, TILING_GRIDS
     assert AXES["tiling"] == (False, *TILING_GRIDS)
+    assert TILING_GRIDS == (2, 3, 4)                 # searched grids stop at 4 (serving cost)
     for g in TILING_GRIDS:
         assert validate_axes({"tiling": g})["tiling"] == g
     for bad in (True, 1, 7, 2.0, "2"):
@@ -757,7 +758,7 @@ def test_llm_prompt_explains_tiling_grid(tmp_path):
 
     LLMPlanner(chat=chat, artifact_dir=tmp_path).propose([], {})
     tiling = next(l for l in seen["prompt"].splitlines() if l.startswith("tiling | "))
-    assert tiling.split(" | ")[2] == "2, 3, 4, 5, 6"
+    assert tiling.split(" | ")[2] == "2, 3, 4"
     assert "1 + g^2" in seen["prompt"]          # cost
     assert "Raise g only when the previous grid was used" in " ".join(seen["prompt"].split())
 

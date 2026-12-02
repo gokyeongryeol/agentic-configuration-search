@@ -206,3 +206,18 @@ def test_gate_min_delta_config_default_and_validation():
     assert config_from_dict({"dataset": "x"}).gate.min_delta == 0.005
     with pytest.raises(ConfigError, match="min_delta"):
         config_from_dict({"dataset": "x", "gate": {"min_delta": -0.001}})
+
+
+def test_setting_thresholds_refines_by_micro_f_unless_turned_off():
+    """The τ rule holdout scoring, screen and the rescorer share — with search.tau_micro
+    it is refined on micro F and turns off a class that only gives FPs; with false it
+    is the per-class F(β)-max as is."""
+    from tests.test_metrics import _junk_class_image
+    from agentic_configuration_search.core import metrics
+    from agentic_configuration_search.eval.evaluate import setting_thresholds
+    recs = [_junk_class_image(i) for i in range(10)]
+    on = setting_thresholds(CFG, recs, [1, 2], [1, 2])
+    off = setting_thresholds(config_from_dict({"dataset": "x", "search": {"tau_micro": False}}),
+                             recs, [1, 2], [1, 2])
+    assert on[2] == metrics.OFF_THRESHOLD and off[2] <= 0.2        # not turned off: FPs stay
+    assert on[1] == off[1]

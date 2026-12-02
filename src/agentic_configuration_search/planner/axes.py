@@ -13,9 +13,9 @@ from dataclasses import dataclass
 
 # tiling axis value = grid g — each image is cut into g×g tiles
 # (core.tiling.grid_tiles). Zoom (g-1)(1-o)+1, 1+g² detector passes per image
-# (o = search.tiling_overlap). The cap 6 (37 passes) is set by cost — when a grid
-# falls short the planner raises it one step at a time.
-TILING_GRIDS: tuple[int, ...] = (2, 3, 4, 5, 6)
+# (o = search.tiling_overlap). The cap 4 (17 passes) is set by serving cost — when
+# a grid falls short the planner raises it one step at a time.
+TILING_GRIDS: tuple[int, ...] = (2, 3, 4)
 
 AXES: dict[str, tuple] = {
     "exemplar": ("none", "base", "fn_arm"),   # visual exemplar (fn_arm ⊃ base)
