@@ -44,22 +44,23 @@ def _records(rng, n_images, cats, *, tie_decimals=None):
     return recs
 
 
-def _old_gate_ci(a, b, cats, iou, beta, n_boot, seed, alpha):
-    """The gate before the change — re-matches the records on every resample."""
-    return metrics.bootstrap_ci(a, b, objective_stat(cats, iou, beta), n_boot=n_boot,
-                                seed=seed, alpha=alpha, tail="lower")
+def _old_gate_ci(a, b, cats, iou, beta, n_boot, seed, alpha, objective="micro"):
+    """Re-matching the records on every resample — the equivalence reference for the gate."""
+    return metrics.bootstrap_ci(a, b, objective_stat(cats, iou, beta, objective),
+                                n_boot=n_boot, seed=seed, alpha=alpha, tail="lower")
 
 
+@pytest.mark.parametrize("objective", metrics.OBJECTIVES)
 @pytest.mark.parametrize("seed", range(6))
-def test_gate_equals_rematching_bootstrap(seed):
+def test_gate_equals_rematching_bootstrap(seed, objective):
     rng = np.random.default_rng(seed)
     cats = [1, 2, 3]
     a = _records(rng, 25, cats, tie_decimals=1 if seed % 2 else None)
     b = _records(np.random.default_rng(seed + 100), 25, cats)
     for beta in (1.0, 2.0):
-        old = _old_gate_ci(a, b, cats, 0.5, beta, 300, seed, 0.1)
+        old = _old_gate_ci(a, b, cats, 0.5, beta, 300, seed, 0.1, objective)
         new = gate(a, b, cat_ids=cats, iou_thr=0.5, margin=0.0, n_boot=300, seed=seed,
-                   alpha=0.1, beta=beta)
+                   alpha=0.1, beta=beta, objective=objective)
         assert (new["delta"], new["lo"], new["hi"], new["n_images"]) == \
             (old["delta"], old["lo"], old["hi"], old["n_images"])
 

@@ -386,7 +386,7 @@ def test_prompt_names_the_held_out_split_held_out():
     p = _prompt(_history(), diag)
     assert "held_out 2 images" in p and "held_out | a | 1 |" in p
     assert '"test"' not in p and "test |" not in p
-    assert "test_objective_f" not in p and 'named "test"' not in p
+    assert "test_micro_f" not in p and "test_macro_f" not in p and 'named "test"' not in p
 
 
 def test_digest_picks_the_negative_source_for_the_error_kind():
