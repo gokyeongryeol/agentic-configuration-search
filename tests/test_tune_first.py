@@ -3,6 +3,8 @@
 
 import json
 
+import pytest
+
 from agentic_configuration_search.infer import gateway
 from agentic_configuration_search.planner.axes import DatasetFacts, validate_axes
 from agentic_configuration_search.planner.deterministic import tune_first
@@ -33,7 +35,8 @@ def test_rides_on_the_champion():
 
 def test_nothing_once_tune_was_requested_or_is_proposed_now():
     asked = {"id": "t", "axes": validate_axes({"exemplar": "none"}),
-             "requested_axes": {"tune": True}}       # the request stays even if the label was corrected
+             "requested_axes": {"tune": True},       # the request stays even if the label was corrected
+             "tune": {"adopted": False}}             # the arm record — it reached tune wiring
     assert tune_first(_hist(asked), [], facts=FACTS) == []
     now = [{"id": "x", "axes": validate_axes({"tune": True})}]
     assert tune_first(_hist(), now, facts=FACTS) == []
@@ -91,3 +94,48 @@ def test_turning_the_champions_classifier_off_is_not_a_tune_measurement():
     assert tune_first(_hist(champ=champ), [{"id": "x", "axes": off}], facts=FACTS) != []
     keep = validate_axes({"tune": True, "crop_classifier": True})
     assert tune_first(_hist(champ=champ), [{"id": "x", "axes": keep}], facts=FACTS) == []
+
+
+
+@pytest.mark.parametrize("skipped", ["tiling_blocked", "no_material", "combo_tried",
+                                     "axis_retired", "max_candidates"])
+def test_a_request_dropped_before_tune_wiring_does_not_count(skipped):
+    row = {"id": "x", "axes": validate_axes({"tune": True, "tiling": 3}), "skipped": skipped}
+    assert tune_first(_hist(row), [], facts=FACTS) != []
+
+
+@pytest.mark.parametrize("row", [
+    {"tune": {"adopted": False}},                 # wired and measured
+    {"skipped": "tune_deps"}, {"skipped": "error"}])
+def test_a_request_that_reached_tune_wiring_counts(row):
+    asked = {"id": "x", "axes": validate_axes({"tune": True}), **row}
+    assert tune_first(_hist(asked), [], facts=FACTS) == []
+
+
+def test_loop_decides_on_the_filtered_candidates(big_root, tmp_path, monkeypatch):  # noqa: F811
+    """tune_first sees the round's candidates after the shared filter: a repeat the
+    filter drops (combo_tried, or champion_combo once adopted) never reaches it."""
+    from agentic_configuration_search.config import config_from_dict
+    from agentic_configuration_search.loop.runner import run_rounds
+    from agentic_configuration_search.planner import deterministic as det
+    seen = []
+    real = det.tune_first
+
+    def spy(history, candidates, **kw):
+        seen.append(sorted(c["id"] for c in candidates))
+        return real(history, candidates, **kw)
+    monkeypatch.setattr(det, "tune_first", spy)
+    monkeypatch.setattr(gateway, "infer_config", _fake_infer(_gt_lookup(big_root)))
+    cfg = config_from_dict({"dataset": str(big_root), "rounds": 2,
+                            "planner": {"kind": "llm", "max_reasks": 0, "crop_notes": False},
+                            "tune": {"min_images": 1}})
+
+    def chat(messages, **kw):          # proposes the same candidate every round
+        return {"candidates": [{"id": "a", "axes": {"alias": "vlm"}, "rationale": "x"}]}
+    run_rounds(big_root, out_dir=tmp_path / "run", cfg=cfg, rounds=2, llm_chat=chat,
+               **_fakes())
+    hist = [json.loads(line) for line in
+            (tmp_path / "run" / "history.jsonl").read_text().splitlines()]
+    assert any(c.get("skipped") in ("combo_tried", "champion_combo")
+               and c["id"].endswith("_a") for c in hist[2]["candidates"])
+    assert seen == [["a"], []]                       # round 2's repeat was filtered out first

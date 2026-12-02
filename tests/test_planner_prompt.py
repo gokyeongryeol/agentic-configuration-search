@@ -1000,3 +1000,18 @@ def test_board_marks_a_value_once_its_error_retries_are_spent():
         h[3]["candidates"].append(_row(cid, rescorer=True, champ={"exemplar": "base"},
                                        skipped="error"))
     assert _brow(_prompt(h), "rescorer")["propose"] == "true (tried alone)"
+
+
+def test_prompt_marks_a_carried_value_as_queued():
+    """LLMPlanner wires this round's carried candidates into the board's "(queued)"
+    mark — a rescorer candidate that passed the gate but lost is carried onto the
+    new champion, and the board row says so."""
+    h = _history()
+    base = {"exemplar": "base"}
+    new = {"exemplar": "base", "tiling": 2}
+    win = {**_row("t2", tiling=2, champ=base), "adopted": True}
+    lost = {**_row("rs", rescorer=True, champ=base), "gate_passed_but_lost": True}
+    ev = {"t2": {"micro_f_beta": 0.95, "gate": {"delta": 0.05, "lo": 0.02}},
+          "rs": {"micro_f_beta": 0.93, "gate": {"delta": 0.03, "lo": 0.01}}}
+    h.append(_round(4, 4, [win, lost], champ=new, adopted="t2", evaluated=ev, f=0.95))
+    assert _brow(_prompt(h), "rescorer")["propose"] == "true (queued)"

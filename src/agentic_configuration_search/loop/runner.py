@@ -766,13 +766,18 @@ class Loop:
         # below still applies)
         carried = deterministic.carryover(history, disabled,
                                           self.disabled_values, facts=self._facts())
-        # if nobody has asked for tune yet, the loop adds a tune candidate (search.tune_first)
+        fresh, dropped = self._filter(proposal["candidates"] + humans + carried,
+                                      history)
+        # if nobody has asked for tune yet, the loop adds a tune candidate
+        # (search.tune_first) — decided on the candidates that survived the filter,
+        # then filtered the same way
         rule = (deterministic.tune_first(
-            history, proposal["candidates"] + humans + carried, facts=self._facts(),
+            history, fresh, facts=self._facts(),
             disabled_axes=disabled, disabled_values=self.disabled_values)
             if self.cfg.search.tune_first else [])
-        fresh, dropped = self._filter(proposal["candidates"] + humans + carried + rule,
-                                      history)
+        if rule:
+            kept, gone = self._filter(rule, history)
+            fresh, dropped = fresh + kept, dropped + gone
         # merge with planner-stage drops (invalid_axes etc.) — overwriting would
         # erase candidates discarded by sanitization from history.
         return {**proposal, "candidates": fresh,
