@@ -4,7 +4,7 @@
 # - detector: ultralytics YOLOE-26x (seg), in-process; no server.
 # - Negatives are emulated — neg_eta_grid values are suppression IoU thresholds (0.25–0.75).
 # - tune axis = full fine-tune (backbone at lr × tune.backbone_lr_scale, neck, head) + λ-interpolation arms.
-# - crop_classifier axis = the client applies the same artifact (reclassify → drop background).
+# - crop_classifier axis = reclassify, blended over a λ grid (a background box is scored down, not dropped).
 # - All alias/text_negatives mining captions go through the VLM (shared vLLM).
 # - YOLOE scores run low (weak phrases ~1e-3), so the floor is lowered.
 dataset: demo_data/soccer-players-5fuqs
