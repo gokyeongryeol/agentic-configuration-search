@@ -122,7 +122,7 @@ search:                                   # value space of the screen (fit_dev) 
   tiling_overlap: 0.5                     # overlap 0.5: grid 2 → 1.5×, grid 3 → 2.0×
   tiling_merge: sahi                      # sahi (SAHI GreedyNMM, IOS 0.5 — default) | nmm (union seam fragments) | nms
   tiling_merge_min_score: 0.3             # score to take part in the merge — below it, kept minus those overlapping a merged result
-  # near-miss exception of the fold gate — s* is a TP-size quantile of the class with the most missed_small
+  # near-miss exception of the fold gate — s* is a TP-size quantile of the class with the most small misses (classes turned off skipped)
   tiling_tp_quantile: 0.1                 # s* = this quantile of that class's TP sizes (input px)
   tiling_tp_min: 20                       # with fewer TPs in that class, the exception is not judged
   disabled_axes: []                       # axes the planner may not turn on in this run (e.g. [tune, tiling]) — a champion's own value is kept

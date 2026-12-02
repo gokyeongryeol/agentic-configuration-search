@@ -268,8 +268,8 @@ class SearchCfg:
     # near-miss exception of the tiling fold gate (planner.gates) — from the train
     # sizes counted at the champion's fit_dev screen thresholds
     # (diagnose.errors.size_profile), s* ("objects this small are already
-    # detected") is this quantile of the TP sizes of the class with the most
-    # missed_small. With fewer TPs than tiling_tp_min in that class the exception
+    # detected") is this quantile of the TP sizes of the class with the most small
+    # misses among the classes not turned off by the τ_c rule. With fewer TPs than tiling_tp_min in that class the exception
     # is not judged. The first-grid hint (the prompt's missed-small block) shows
     # the same s*.
     tiling_tp_quantile: float = 0.1

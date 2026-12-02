@@ -358,7 +358,8 @@ def _small_block(diagnosis: dict, overlap: float, *, tp_quantile: float = 0.1,
     if floor and floor["available"]:
         tp_line = (f"\nSmallest objects the champion already detects: champion TP "
                    f"p{round(tp_quantile * 100)} ≈ {floor['tp_px']:.0f} px for "
-                   f"{floor['class']} (the class with the most small misses: "
+                   f"{floor['class']} (the class with the most small misses among those "
+                   f"not turned off: "
                    f"{floor['n_missed']}, their median {floor['missed_px']:.0f} px; "
                    f"{floor['n_tp']} TPs). Advisory: the smallest grid whose "
                    "magnified median reaches that size is a sensible first grid.")
