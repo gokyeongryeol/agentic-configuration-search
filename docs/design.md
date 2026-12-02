@@ -465,8 +465,8 @@ planner's input for the same round.
   exposed as aggregates only.
 - **class_off** is every GT of a class whose τ is `OFF_THRESHOLD` (turned off by
   the τ_c rule). It is not below_threshold even with a detection under the
-  threshold: lowering the threshold does not bring it back, better detection of
-  the class does. Its remedies chain the below_threshold, missed and
+  threshold: lowering the threshold does not bring it back, better scores or
+  detection of the class do. Its remedies chain the below_threshold, missed and
   missed_small ones in that order. A small one carries `small` and counts with
   missed_small in the planner's small-object miss size distribution
   (`core.metrics.small_miss`). It is left out of the gate's near-miss material

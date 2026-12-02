@@ -361,7 +361,7 @@ def test_misses_of_a_class_turned_off_are_class_off():
 
 
 def test_class_off_misses_carry_whether_the_object_is_small():
-    """class_off misses keep whether the object is small — the tiling evidence counts them."""
+    """class_off misses keep whether the object is small — the planner's small-object miss size distribution counts them (core.metrics.small_miss)."""
     tiny = {"box": [0, 0, 2, 2], "category_id": 1}
     big = {"box": [0, 0, 50, 50], "category_id": 1}
     rec = {"width": 100, "height": 100, "detections": [], "gts": [tiny, big]}
