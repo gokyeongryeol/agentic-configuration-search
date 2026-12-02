@@ -1,7 +1,7 @@
 """tiling fold gate — keeps grids larger than an unused zoom from being screened.
 
 A grid g costs 1+g² forwards per image to screen, so each step up costs much
-more (g=2 5, g=3 10, g=4 17, g=5 26, g=6 37). A planner that keeps raising g
+more (g=2 5, g=3 10, g=4 17). A planner that keeps raising g
 after the previous grid went unused can spend most of a run's time on screens
 whose settings fall back to no tiling. So that one case is blocked in code:
 

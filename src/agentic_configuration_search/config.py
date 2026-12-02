@@ -241,8 +241,14 @@ class SearchCfg:
     max_threshold_candidates: int = 50
     # Tie tolerance for τ_c. Among points whose F(β) is within this band, pick the
     # one with the largest margin above the next observed score below
-    # (core.metrics). 0 uses the plain F(β)-max candidate.
+    # (core.metrics). 0 uses the plain F(β)-max candidate. The micro F refinement
+    # (tau_micro) also moves a τ only when micro F rises by more than this.
     tau_tolerance: float = 0.005
+    # refine the per-class F(β)-max τ by micro F(β) coordinate ascent
+    # (metrics.refine_micro_thresholds) — keeps a class the detector barely hits
+    # from leaving its FPs and sinking micro F (it can be turned off). false =
+    # per-class τ as is
+    tau_micro: bool = True
     # Grid of suppression IoU thresholds for emulated negatives (neg_eta)
     neg_eta_grid: list = field(default_factory=lambda: [0.25, 0.35, 0.5, 0.65, 0.75])
     # Parameters shared by every tiling grid — the grid g itself is the value of

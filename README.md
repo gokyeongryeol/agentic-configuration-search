@@ -82,7 +82,7 @@ details in the [axis reference](docs/design.md#axis-reference).
 | `rescorer` | `false` · `true` | discriminator score calibration (per-class α, `rescorer.alphas`) |
 | `crop_classifier` | `false` · `true` | SigLIP2+LoRA class probabilities blended into each box's class and score over a λ grid |
 | `tune` | `false` · `true` | YOLOE full fine-tune (backbone at 0.1× lr, neck, head; fixed length — at least 2500 optimizer steps, rounded up to whole epochs — no early stopping) interpolated with the base (`tune.lambdas`, λ=0 is the base) |
-| `tiling` | `false` · 2–6 | g×g tile inference, then merge. 1+g² forwards per image |
+| `tiling` | `false` · 2–4 | g×g tile inference, then merge. 1+g² forwards per image |
 
 ## Common settings
 

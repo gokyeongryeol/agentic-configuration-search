@@ -113,10 +113,11 @@ mine:                                     # mining quotas and hygiene rules (the
 
 search:                                   # value space of the screen (fit_dev) grid (candidate axes decide what is on)
   max_threshold_candidates: 50
-  tau_tolerance: 0.005                    # τ_c tie tolerance — within it, pick the point with the most margin
+  tau_tolerance: 0.005                    # τ_c tie tolerance — within it, pick the point with the most margin (also the minimum gain of the micro F refinement)
+  tau_micro: true                         # refine per-class τ by micro F coordinate ascent (a class it barely hits can be turned off)
   neg_eta_grid: [0.25, 0.35, 0.5, 0.65, 0.75]   # negative suppression IoU threshold sweep
   # Tile grids — grid g (image-relative g×g) is the value of the planner-chosen
-  # tiling axis (2–6); only parameters shared by every grid live here.
+  # tiling axis (2–4); only parameters shared by every grid live here.
   # Zoom (g-1)(1-overlap)+1, 1+g² passes per image — resolution-independent.
   tiling_overlap: 0.5                     # overlap 0.5: grid 2 → 1.5×, grid 3 → 2.0×
   tiling_merge: sahi                      # sahi (SAHI GreedyNMM, IOS 0.5 — default) | nmm (union seam fragments) | nms

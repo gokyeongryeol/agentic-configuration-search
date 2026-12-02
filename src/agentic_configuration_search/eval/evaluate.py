@@ -21,14 +21,43 @@ from .runner import chosen_groups, infer_for_groups, setting_records
 log = logging.getLogger(__name__)
 
 
+def refine_thresholds(cfg, floor_recs: list[dict], thresholds: dict[int, float],
+                      cat_ids) -> dict[int, float]:
+    """Refine the per-class τ by micro F(β) coordinate ascent when
+    `search.tau_micro` is on (core.metrics.refine_micro_thresholds); otherwise
+    return them as is. Holdout scoring (tau_test), screen (fit_dev) and the
+    rescorer all go through this — both sides of a comparison must use one rule."""
+    if not (cfg.search.tau_micro and thresholds):
+        return thresholds
+    return metrics.refine_micro_thresholds(
+        floor_recs, thresholds, [int(c) for c in cat_ids],
+        iou_thr=cfg.detector.iou_threshold, beta=cfg.beta,
+        max_candidates=cfg.search.max_threshold_candidates,
+        min_gain=cfg.search.tau_tolerance)
+
+
+def setting_thresholds(cfg, floor_recs: list[dict], class_ids, cat_ids) -> dict[int, float]:
+    """A setting's per-class τ — the per-class F(β)-max
+    (core.metrics.estimate_f_beta_threshold), refined by refine_thresholds."""
+    thresholds: dict[int, float] = {}
+    for cid in class_ids:
+        thr, _f1 = metrics.estimate_f_beta_threshold(
+            floor_recs, int(cid), floor=cfg.query.threshold_floor,
+            max_candidates=cfg.search.max_threshold_candidates,
+            iou_thr=cfg.detector.iou_threshold, beta=cfg.beta,
+            tol=cfg.search.tau_tolerance)
+        thresholds[int(cid)] = thr
+    return refine_thresholds(cfg, floor_recs, thresholds, cat_ids)
+
+
 def score_setting(cfg, client, split, ontology, setting: dict,
                   materials: Materials, *,
                   return_embeddings: bool = False) -> dict:
     """Infer the setting on `split` → re-estimate thresholds on that split → micro F(β).
 
     The thresholds carried in per_class (used for fit_dev scoring) are
-    **discarded**; F(β)-max thresholds are re-estimated on the target split.
-    Applied to the holdout, these are `tau_test`.
+    **discarded**; thresholds are re-estimated on the target split
+    (setting_thresholds). Applied to the holdout, these are `tau_test`.
     """
     per_class = setting["per_class"]
     if not per_class:
@@ -41,14 +70,8 @@ def score_setting(cfg, client, split, ontology, setting: dict,
                               return_embeddings=return_embeddings)
     floor_recs, _ = setting_records(split, image_paths, passes, groups,
                                     thresholds=None)
-    thresholds: dict[int, float] = {}
-    for cid in per_class:
-        thr, _f1 = metrics.estimate_f_beta_threshold(
-            floor_recs, cid, floor=cfg.query.threshold_floor,
-            max_candidates=cfg.search.max_threshold_candidates,
-            iou_thr=cfg.detector.iou_threshold, beta=cfg.beta,
-            tol=cfg.search.tau_tolerance)
-        thresholds[cid] = thr
+    thresholds = setting_thresholds(cfg, floor_recs, list(per_class),
+                                    [c.id for c in ontology.classes])
     _, records = setting_records(split, image_paths, passes, groups,
                                  thresholds=thresholds)
     cat_ids = [c.id for c in ontology.classes]

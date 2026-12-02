@@ -47,7 +47,7 @@ def test_tiling_gate_leaves_the_first_grid_to_the_planner():
     from agentic_configuration_search.planner.gates import tiling_gate
 
     gate = tiling_gate([_entry(0, 0, [])])
-    for g in (2, 3, 4, 6):
+    for g in (2, 3, 4):
         assert gate.block(validate_axes({"tiling": g})) is None, g
     assert gate.block(validate_axes({})) is None        # candidates without tiling are unaffected
 
@@ -59,7 +59,7 @@ def test_tiling_gate_folds_after_unused_grid():
     hist = [_entry(0, 0, []),
             _entry(1, 0, [_row("t2", 2, used=False, skipped="axis_unused")])]
     gate = tiling_gate(hist)
-    for g in (2, 3, 4, 6):
+    for g in (2, 3, 4):
         why = gate.block(validate_axes({"tiling": g}))
         assert why and "tiling_used=false" in why, g
     assert gate.folded_at == 2
@@ -74,7 +74,7 @@ def test_tiling_gate_does_not_force_steps_after_a_used_grid():
             _entry(1, 0, [_row("t2", 2, used=True, fit_dev=0.26)])]
     gate = tiling_gate(hurt)
     assert gate.folded_at is None
-    for g in (2, 3, 5):
+    for g in (2, 3, 4):
         assert gate.block(validate_axes({"tiling": g})) is None, g
 
 
@@ -82,11 +82,11 @@ def test_tiling_gate_folds_only_at_and_above_the_unused_grid():
     from agentic_configuration_search.planner.gates import tiling_gate
 
     hist = [_entry(0, 0, []),
-            _entry(1, 0, [_row("t4", 4, used=False, skipped="axis_unused")])]
+            _entry(1, 0, [_row("t3", 3, used=False, skipped="axis_unused")])]
     gate = tiling_gate(hist)
-    assert gate.block(validate_axes({"tiling": 3})) is None      # cheaper grids stay open
+    assert gate.block(validate_axes({"tiling": 2})) is None      # cheaper grids stay open
+    assert gate.block(validate_axes({"tiling": 3}))
     assert gate.block(validate_axes({"tiling": 4}))
-    assert gate.block(validate_axes({"tiling": 5}))
 
 
 def test_tiling_gate_resets_when_champion_changes():
@@ -107,7 +107,7 @@ def test_tiling_gate_keeps_inherited_lower_and_off_grids_open():
 
     hist = [_entry(3, 3, [], champ_axes={"tiling": 3})]
     gate = tiling_gate(hist)
-    for axes in ({"tiling": 4}, {"tiling": 5}, {"tiling": 3, "alias": "vlm"},
+    for axes in ({"tiling": 4}, {"tiling": 3, "alias": "vlm"},
                  {"tiling": 2}, {}):
         assert gate.block(validate_axes(axes)) is None, axes
 
@@ -538,14 +538,14 @@ def test_prescreen_is_only_for_grid_increases(monkeypatch):
     def screen(*a, **kw):
         raise Screened
 
-    champ = validate_axes({"tiling": 4})
+    champ = validate_axes({"tiling": 3})
     fake = SimpleNamespace(
         cfg=config_from_dict({"dataset": "x", "screen": {"prescreen_min_grid": 2,
                                                          "lost_value_prescreen": False}}),
         _champion={"axes": champ}, _screen=screen,
         ds=SimpleNamespace(fit_dev=SimpleNamespace(images=[0] * 400)))
-    lower = validate_axes({"tiling": 3})
+    lower = validate_axes({"tiling": 2})
     assert Loop._prescreen(fake, {"axes": lower}, lower, None, {}, []) is False
-    higher = validate_axes({"tiling": 5})
+    higher = validate_axes({"tiling": 4})
     with pytest.raises(Screened):
         Loop._prescreen(fake, {"axes": higher}, higher, None, {}, [])

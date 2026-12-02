@@ -206,3 +206,36 @@ def test_gate_min_delta_config_default_and_validation():
     assert config_from_dict({"dataset": "x"}).gate.min_delta == 0.005
     with pytest.raises(ConfigError, match="min_delta"):
         config_from_dict({"dataset": "x", "gate": {"min_delta": -0.001}})
+
+
+def test_setting_thresholds_refines_by_micro_f_unless_turned_off():
+    """The τ rule holdout scoring, screen and the rescorer share — with search.tau_micro
+    it is refined on micro F and turns off a class that only gives FPs; with false it
+    is the per-class F(β)-max as is."""
+    from tests.test_metrics import _junk_class_image
+    from agentic_configuration_search.core import metrics
+    from agentic_configuration_search.eval.evaluate import setting_thresholds
+    recs = [_junk_class_image(i) for i in range(10)]
+    on = setting_thresholds(CFG, recs, [1, 2], [1, 2])
+    off = setting_thresholds(config_from_dict({"dataset": "x", "search": {"tau_micro": False}}),
+                             recs, [1, 2], [1, 2])
+    assert on[2] == metrics.OFF_THRESHOLD and off[2] <= 0.2        # not turned off: FPs stay
+    assert on[1] == off[1]
+
+
+def test_rescored_scoring_uses_the_same_threshold_rule(dataset_root, monkeypatch):
+    """The rescorer's re-scoring (loop.rescore.rescored_split_score) re-estimates τ by
+    setting_thresholds too — the junk class is turned off there as well."""
+    from tests.test_screen import _junk_class2
+    from agentic_configuration_search.core import metrics
+    from agentic_configuration_search.loop import rescore
+    ds = load_dataset(dataset_root, seed=0, fit_train_ratio=0.8)
+    split = ds.fit_dev
+    preds = {f"{e.file_name}#{j}": {"image": e.file_name, **d}
+             for e, dets in zip(split.images, _junk_class2(split))
+             for j, d in enumerate(dets)}
+    monkeypatch.setattr(rescore, "apply_to_preds", lambda cfg, ds, setting, r, p: p)
+    setting = {"configs": [], "per_class": {1: {}, 2: {}}}
+    out = rescore.rescored_split_score(CFG, ds, setting, None, preds, split)
+    assert out["thresholds"][2] == metrics.OFF_THRESHOLD
+    assert out["per_class"][2]["threshold"] == metrics.OFF_THRESHOLD

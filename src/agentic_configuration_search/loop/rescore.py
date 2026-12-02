@@ -20,6 +20,7 @@ from pathlib import Path
 
 from ..core import metrics
 from ..core.metrics import per_image_records
+from ..eval.evaluate import setting_thresholds
 from ..eval.runner import chosen_groups, infer_for_groups
 from ..eval.screen import count_rows
 from ..fitting.materials import Materials
@@ -144,16 +145,15 @@ def rescored_split_score(cfg, ds, setting: dict, rescorer, preds: dict,
     paths = [split.image_path(e) for e in split.images]
     floor = dets_by_image(split, preds)
     floor_recs = per_image_records(split, paths, floor)
-    thresholds: dict[int, float] = {}
+    thresholds = setting_thresholds(cfg, floor_recs, list(setting["per_class"]),
+                                    [c.id for c in ds.ontology.classes])
     per_class = {}
     for cid, e in setting["per_class"].items():
-        thr, f1 = metrics.estimate_f_beta_threshold(
-            floor_recs, cid, floor=cfg.query.threshold_floor,
-            max_candidates=cfg.search.max_threshold_candidates,
-            iou_thr=cfg.detector.iou_threshold, beta=cfg.beta,
-            tol=cfg.search.tau_tolerance)
-        thresholds[cid] = thr
-        per_class[cid] = {**e, "threshold": thr, "f_beta": f1}
+        thr = thresholds[int(cid)]
+        per_class[cid] = {**e, "threshold": thr,
+                          "f_beta": metrics.class_prf_at(floor_recs, cid, thr,
+                                                         cfg.detector.iou_threshold,
+                                                         cfg.beta)["f_beta"]}
     # thresholds are estimated only for classes in per_class — the rest stay at floor
     kept = [[d for d in dets
              if d["category_id"] not in thresholds

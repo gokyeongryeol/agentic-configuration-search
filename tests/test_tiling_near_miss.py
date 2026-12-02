@@ -63,7 +63,7 @@ def test_exception_truth_table(near, short, opens):
     assert gate.folded_at == 2
     assert _blocked(gate, 2)                     # g itself stays folded
     assert _blocked(gate, 3) is (not opens)      # only g+1 opens, by exception
-    assert _blocked(gate, 4) and _blocked(gate, 6)   # g+2 and up stay blocked
+    assert _blocked(gate, 4)   # g+2 and up stay blocked
     assert (gate.open_grid == 3) is opens
 
 
@@ -128,7 +128,7 @@ def test_exception_reads_prescreen_rejections():
     hist = [_entry(0, 0, []), _entry(1, 0, [_unused("t3", 3, prescreen=True)])]
     gate = _gate(hist)
     assert gate.folded_at == 3 and gate.open_grid == 4
-    assert not _blocked(gate, 4) and _blocked(gate, 5)
+    assert not _blocked(gate, 4)
 
 
 def test_exception_needs_every_unused_row_at_the_fold_to_qualify():
@@ -141,7 +141,7 @@ def test_exception_needs_every_unused_row_at_the_fold_to_qualify():
 def test_exception_ignores_rows_without_evidence_and_the_top_grid():
     bare = _row("t2", 2, used=False, skipped="axis_unused")   # no gap_ub or shortfall
     assert _gate([_entry(0, 0, []), _entry(1, 0, [bare])]).open_grid is None
-    top = _unused("t6", 6)                                       # g+1 is outside the axis
+    top = _unused("t4", 4)                                       # g+1 is outside the axis
     assert _gate([_entry(0, 0, []), _entry(1, 0, [top])]).open_grid is None
 
 

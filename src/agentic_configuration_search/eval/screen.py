@@ -24,6 +24,7 @@ from ..diagnose import ensemble
 from ..fitting.materials import Materials
 from ..infer import gateway
 from ..infer.queries import build_config_queries, config_grid, text_query_bundle
+from .evaluate import refine_thresholds
 from .runner import cfg_ctx, combined_detections
 
 log = logging.getLogger(__name__)
@@ -327,6 +328,17 @@ def screen_candidate(cfg, client, fit_dev, ontology, materials: Materials, *,
                 dets_by_config[config_id] if modality == "semantic"
                 else text_dets_by_config[config_id])
         thresholds = {cid: e["threshold"] for cid, e in per_class.items()}
+        if cfg.search.tau_micro:
+            # refined by the same rule as holdout scoring (tau_test) — a comparison needs one rule
+            floor_all, _ = combined_detections(len(image_paths), passes, groups, None)
+            floor_recs = per_image_records(fit_dev, image_paths, floor_all)
+            thresholds = refine_thresholds(cfg, floor_recs, thresholds,
+                                           [c.id for c in ontology.classes])
+            for cid, thr in thresholds.items():
+                per_class[cid] = {**per_class[cid], "threshold": thr,
+                                  "f_beta": metrics.class_prf_at(
+                                      floor_recs, cid, thr, cfg.detector.iou_threshold,
+                                      cfg.beta)["f_beta"]}
         _, combined = combined_detections(len(image_paths), passes, groups, thresholds)
         recs = per_image_records(fit_dev, image_paths, combined)
         micro = float(metrics.records_micro_f_beta(
