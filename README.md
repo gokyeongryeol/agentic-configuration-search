@@ -52,7 +52,7 @@ diagnose     count the champion's FP/FN by cause          train (holdout aggrega
 propose      the planner proposes increments on the champion
 materialize  mine / train the changed axes' materials     train / fit_train
 screen       pick configs and thresholds, top_k pass      fit_dev
-evaluate     estimate τ_c + micro F(β)                     holdout
+evaluate     estimate τ_c + decision-metric F(β)           holdout
 decide       adopt the gate-passing candidate with max Δ  holdout
 ```
 
@@ -89,6 +89,7 @@ details in the [axis reference](docs/design.md#axis-reference).
 | key | default | meaning |
 |---|---|---|
 | `dataset` · `rounds` · `beta` | required · 10 · 1.0 | dataset, round cap, β of F(β) |
+| `objective` | `micro` | decision metric — `micro` (F(β) of every class's counts pooled) · `macro` (mean of per-class F(β)); a run resumes only with its own objective and β |
 | `planner.kind` | `llm` | the vLLM planner. `deterministic` is the rule planner (A/B control, environments without an LLM) |
 | `planner.max_candidates` | 3 | candidates per round (1–3) |
 | `dataset_notes` | `""` | dataset description carried verbatim in the LLM prompt (English — the prompt is English only) |

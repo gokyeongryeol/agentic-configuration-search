@@ -74,7 +74,7 @@ def _run(cfg, ds, out, gains, *, cache=None, origin=None, trained=None,
 
     def screen(materials, axes):
         f = 0.5 if state["root"] is None else 0.5 + gains.get(state["lam"], 0.0)
-        return {"fit_dev_micro_f_beta": f, "per_class": {}, "configs": []}
+        return {"fit_dev_objective_f": f, "per_class": {}, "configs": []}
 
     res = adapt_round.run_classifier_candidate(
         cfg, ds, {}, None, out, screen_fn=screen, adapt_ctl=adapt_ctl,
@@ -260,12 +260,12 @@ def _choose(lambdas, scores, *, base=0.25, retune=True, margin=0.01):
     def screen(materials, axes):
         lam = gateway.classifier_blend()
         seen.append(lam)
-        return {"fit_dev_micro_f_beta": scores[lam], "lam": lam}
+        return {"fit_dev_objective_f": scores[lam], "lam": lam}
 
     fake = SimpleNamespace(cfg=cfg, _adapt_path="/a", _adapt_lambda=base, _screen=screen)
     gateway.set_classifier_blend(base)
     entry = {"id": "c"}
-    setting = Loop._choose_lambda(fake, None, {}, entry, {"fit_dev_micro_f_beta":
+    setting = Loop._choose_lambda(fake, None, {}, entry, {"fit_dev_objective_f":
                                                           scores[base], "lam": base})
     return setting, entry, seen
 
@@ -288,7 +288,7 @@ def test_no_rechoice_without_a_champion_classifier_or_with_retune_off():
     from agentic_configuration_search.loop.runner import Loop
     fake = SimpleNamespace(cfg=_cfg(), _adapt_path=None, _adapt_lambda=None,
                            _screen=lambda *a: pytest.fail("screened without a classifier"))
-    s0 = {"fit_dev_micro_f_beta": 0.5}
+    s0 = {"fit_dev_objective_f": 0.5}
     assert Loop._choose_lambda(fake, None, {}, {}, s0) is s0
 
 

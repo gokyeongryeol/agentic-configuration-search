@@ -17,15 +17,38 @@ Datasets use the Roboflow layout (`train/`, `valid/`, `test/`).
 Without `valid/`, `test/` becomes the holdout and no unopened split remains;
 the run records this as `holdout_split` in `run_summary.json`.
 
+**The decision metric** (`objective`): `micro` (default) pools every class's
+(tp, fp, fn) into one F(β); `macro` is the mean of per-class F(β) (only classes
+with a ground truth or a detection count in the mean — a class with false
+detections and no ground truth counts with F = 0). Screen scoring, the fit_dev
+comparison, the adoption gate and the rescorer's scoring all judge by it. micro
+weighs classes by their object count, macro weighs each class equally — macro
+protects rare classes, at the cost of a noisier holdout estimate. A run's rounds
+are compared on one metric and one β, so history's champion summary records the
+run's `objective` and `beta`, and a resume with other values (or without the
+records) is refused. Score records are `objective_f` / `fit_dev_objective_f`; the
+readers (report, `scripts/predict.py`, `scripts/ablate.py`) also read the
+`micro_f_beta` keys of runs without these records, as micro F(β)
+(`core.io.upgrade_score_keys`).
+
 **The τ_c rule** (`eval.evaluate.setting_thresholds`, `refine_thresholds`): each
-class gets its F(β)-max threshold, then with `search.tau_micro` (on by default)
-the thresholds are refined one class at a time to **raise micro F(β) directly**
-(the other classes held fixed; turning a class off is a candidate; a move needs
-a micro F gain above `search.tau_tolerance`). Looking only at per-class F, a
-class the detector barely hits still picks a low τ with F > 0 and keeps its FPs,
-and once its TPs drop to 0 its F is 0 everywhere and τ lands wherever the tie
-rule puts it, so its FPs may stay or go — a few TPs swing micro F between
-splits. Holdout scoring (`tau_test`), screen (fit_dev) and the rescorer's
+class gets its F(β)-max threshold, and with `search.tau_refine` (on by default)
+the thresholds are refined for the decision metric.
+
+- **micro**: refined one class at a time to **raise micro F(β) directly** (the
+  other classes held fixed; turning a class off is a candidate; a move needs a
+  micro F gain above `search.tau_tolerance`). Looking only at per-class F, a
+  class the detector barely hits still picks a low τ with F > 0 and keeps its
+  FPs, and once its TPs drop to 0 its F is 0 everywhere and τ lands wherever the
+  tie rule puts it, so its FPs may stay or go — a few TPs swing micro F between
+  splits.
+- **macro**: the mean of per-class F is maximized by maximizing each class's τ
+  on its own — the τ stay and only classes with F = 0 at their τ are turned
+  off. Turning off a class that has ground truth but no hits keeps macro the
+  same and drops its false detections; turning off a class with only false
+  detections removes it from the mean and raises macro.
+
+Holdout scoring (`tau_test`), screen (fit_dev) and the rescorer's
 re-scoring all use this rule, so both sides of a comparison do (the rescorer's
 per-class α_c is still picked on per-class F(β)). A class turned off has τ =
 `core.metrics.OFF_THRESHOLD` (just above 1, so no score reaches it); it yields
@@ -242,7 +265,7 @@ planner's input for the same round.
   the champion (the champion uses tiles), so it gets the full screen.
 - **lost-value prescreen**: a planner candidate containing a value that clearly
   lost on fit_dev under the current champion (a candidate changing only that
-  value had a (candidate − champion) fit_dev micro F(β) paired-bootstrap upper
+  value had a (candidate − champion) fit_dev decision-metric F(β) paired-bootstrap upper
   bound `fit_dev_cmp.ub` < 0, and no candidate containing it had an upper
   bound ≥ 0) is not blocked but measured on the same subset first (without a
   subset — fit_dev is small or the subset is `screen.prescreen_max_share` or
@@ -271,9 +294,11 @@ planner's input for the same round.
   (0.005 — a noise-level gain with its lower bound at 0 does not change the
   champion and reset the ledger and fold records); otherwise the champion
   stays. Raising `gate.margin` instead would also reject real gains on small
-  holdouts, where the interval is wide. Resampling runs on rows of per-image
-  (tp, fp, fn) counted once (`metrics.image_counts`) — micro F(β) is set by
-  their integer sums, so it equals re-matching the boxes on every resample.
+  holdouts, where the interval is wide. Δ is measured on the decision metric
+  (`objective`). Resampling runs on rows of per-image, per-class (tp, fp, fn)
+  counted once (`metrics.image_class_counts`) — the decision metric, micro or
+  macro, is set by their per-image integer sums, so it equals re-matching the
+  boxes on every resample.
   The per-class threshold search likewise matches once per class (in
   score-ordered greedy matching, the matching at τ is the score ≥ τ part of
   the full matching).
@@ -352,7 +377,7 @@ planner's input for the same round.
 - **diagnosis reuse**: if the champion and config equal the previous round's,
   the diagnosis (full train inference) and crop notes are not recomputed; the
   previous round's are copied (`diagnosis_key.json` — the champion's round, id,
-  materials, weights, artifact, blend λ, rescorer, holdout micro F(β) and
+  materials, weights, artifact, blend λ, rescorer, holdout decision-metric F(β) and
   thresholds, and a hash of the config without `rounds` and `out_dir`).
 - **final champion diagnosis**: a round's diagnosis is of the champion at the
   start of the round, so when the last round adopts, the final champion's
@@ -496,8 +521,10 @@ planner's input for the same round.
   in `invalid`, the empty axis, the exception type, the prescreen size). A new
   skip code needs a reason there too (a test blocks it). `dataset_notes` should
   be English; the planner logs a warning otherwise. The stored key `test`
-  (holdout) is carried as `held_out` (`held_out_micro_f_beta`, the error
-  detail's `held_out`).
+  (holdout) is carried as `held_out` (`held_out_<objective>_f`, the error
+  detail's `held_out`). Score fields and the objective line name the decision
+  metric (micro|macro); with macro the current champion block also lists the
+  per-class fit_dev F, lowest first (`fit_dev_class_f` on the champion summary).
 - **Prompt budget.** The budget is the planner server's context minus the
   output cap and template slack — the context the attached server reports
   (`/v1/models`), else `planner.launch.max_model_len` (32768). When the prompt is
@@ -733,7 +760,7 @@ runs/<dataset>/run/
   `source` (carryover, human, fallback — the deterministic fallback of a failed
   LLM round — or rule — the tune_first candidate), `remedy` (deterministic candidates),
   `prescreen` (the subset verdict) and `tiling_f` (tiling candidates' fit_dev
-  comparison); the round's champion summary carries `classifier_lambda`; round rows carry
+  comparison); the round's champion summary carries `objective`, `beta` (a resume checks them), `fit_dev_class_f` (per-class fit_dev F(β)) and `classifier_lambda`; round rows carry
   `pass_cache`, and decisions `reasks`/`free_reasks`. `plan` is the LLM
   response's `expected_gain`, `cost_min` and `differs`; only a malformed field
   is dropped.
@@ -745,7 +772,7 @@ runs/<dataset>/run/
   An ordinary candidate refits inside screen, but tune and classifier arms refit
   after screen closes (after the arm grid), so their refit time is not in
   `wall_min` and appears only here. In rounds where the champion has a rescorer,
-  such a candidate also carries `rescorer_cmp`: micro F(β) on the same fit_dev
+  such a candidate also carries `rescorer_cmp`: decision-metric F(β) on the same fit_dev
   predictions for the refit (`refit`), the champion's discriminator and α as they
   are (`champion_rescorer`), and the champion's discriminator with α re-picked
   (`champion_disc_alpha`). It is a record for weighing a scheme that trains the

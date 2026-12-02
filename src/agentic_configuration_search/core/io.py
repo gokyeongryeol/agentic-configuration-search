@@ -42,3 +42,31 @@ def load_prompt_boxes(path: Path) -> dict[str, list[PromptBox]]:
     return {name: [PromptBox(class_name=name, image=e["image"], bbox_xyxy=e["bbox_xyxy"])
                    for e in entries]
             for name, entries in data.items()}
+
+
+# Score keys — the decision metric's (objective) value lives under `objective_f`-family
+# keys. Artifacts written with `micro_f_beta`-family keys (runs with no objective
+# record — their values are micro F(β)) are still read for display and aggregation.
+_OLD_SCORE, _NEW_SCORE = "micro_f_beta", "objective_f"
+# detection and count arrays — large and free of score keys; not walked
+_SCORE_SKIP = ("records", "floor_records", "fit_dev_counts", "fit_dev_counts_raw")
+
+
+def upgrade_score_keys(obj):
+    """A run artifact (JSON) with `micro_f_beta`-family keys renamed to the
+    `objective_f` family — returns a **new value**.
+
+    Where the new key already exists in the same place, the new key wins. Those
+    runs' values are micro F(β), and they record no objective (an unknown objective
+    is micro). A read-only fallback — a resume requires the objective and β records."""
+    if isinstance(obj, list):
+        return [upgrade_score_keys(v) for v in obj]
+    if not isinstance(obj, dict):
+        return obj
+    out = {}
+    for k, v in obj.items():
+        nk = k.replace(_OLD_SCORE, _NEW_SCORE) if isinstance(k, str) and _OLD_SCORE in k else k
+        if nk != k and nk in obj:
+            continue
+        out[nk] = v if k in _SCORE_SKIP else upgrade_score_keys(v)
+    return out

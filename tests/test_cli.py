@@ -35,7 +35,7 @@ def test_cli_overrides_reach_runner(tmp_path, monkeypatch, dataset_root):
             out_dir = tmp_path
             stopped = "rounds"
             champion = {"round": 0, "id": "baseline",
-                        "eval": {"micro_f_beta": 0.5}}
+                        "eval": {"objective_f": 0.5}}
             decisions = []
         return R()
 
@@ -72,7 +72,7 @@ def test_cli_wires_clients_from_config(tmp_path, monkeypatch, dataset_root):
             out_dir = tmp_path
             stopped = "rounds"
             champion = {"round": 0, "id": "baseline",
-                        "eval": {"micro_f_beta": 0.5}}
+                        "eval": {"objective_f": 0.5}}
             decisions = []
         return R()
 

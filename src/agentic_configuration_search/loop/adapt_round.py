@@ -77,7 +77,7 @@ def run_classifier_candidate(cfg, ds, base_axes: dict, materials, out_dir: Path,
 
     adapt_ctl(restore_root, restore_lambda)   # baseline = current serving state
     base_setting = screen_fn(materials, base_axes)
-    base_f = base_setting["fit_dev_micro_f_beta"]
+    base_f = base_setting["fit_dev_objective_f"]
     grid = [{"lam": None, "f_beta": base_f, "delta": 0.0}]   # baseline: no classifier (current)
 
     artifact, counts, source = _train_or_reuse(
@@ -104,10 +104,10 @@ def run_classifier_candidate(cfg, ds, base_axes: dict, materials, out_dir: Path,
     for lam in sorted(float(x) for x in cc.lambdas):
         adapt_ctl(artifact, lam)
         setting = screen_fn(materials, base_axes)
-        f = setting["fit_dev_micro_f_beta"]
+        f = setting["fit_dev_objective_f"]
         grid.append({"lam": lam, "f_beta": f, "delta": f - base_f})
         settings[lam] = setting
-        log.info("crop classifier arm λ=%g: fit_dev micro %.4f (Δ%+.4f)",
+        log.info("crop classifier arm λ=%g: fit_dev F %.4f (Δ%+.4f)",
                  lam, f, f - base_f)
 
     best = max(grid[1:], key=lambda g: (g["delta"], -g["lam"]))

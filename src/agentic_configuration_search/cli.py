@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
                                           llm_base_url=llm_base))
     champ = result.champion
     print(f"stopped: {result.stopped} — champion round {champ['round']} "
-          f"({champ['id']}), holdout micro F(β) {champ['eval']['micro_f_beta']:.4f}")
+          f"({champ['id']}), holdout {cfg.objective} F(β) {champ['eval']['objective_f']:.4f}")
     print(f"artifacts: {result.out_dir}")
     return 0
 

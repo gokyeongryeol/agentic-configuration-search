@@ -86,12 +86,12 @@ def test_loop_adopts_then_stops(big_root, tmp_path, monkeypatch):
 
     # round 0: baseline (text-only) — class 2 fully missed (TP 4, FN 4 -> micro 2/3)
     assert result.decisions[0]["kind"] == "baseline"
-    assert result.decisions[0]["micro_f_beta"] == pytest.approx(2 / 3)
+    assert result.decisions[0]["objective_f"] == pytest.approx(2 / 3)
     # round 1: missed diagnosis -> exemplar=base proposed -> gate accepts (micro 1.0)
     r1 = result.decisions[1]
     assert r1["adopted"] is True
     assert result.champion["axes"]["exemplar"] == "base"
-    assert result.champion["eval"]["micro_f_beta"] == pytest.approx(1.0)
+    assert result.champion["eval"]["objective_f"] == pytest.approx(1.0)
     # afterwards: errors are gone and the mapping is exhausted — empty rounds
     # follow and the run stops (there is no planner stop)
     assert result.stopped in ("empty_rounds", "saturation")
@@ -1259,7 +1259,7 @@ def test_carryover_starts_from_a_fresh_row_without_screen_fields():
 
     champ0, champ1 = validate_axes({}), validate_axes({"rescorer": True})
     stale = {"id": "cand_1", "axes": validate_axes({"tiling": 3}),
-             "gate_passed_but_lost": True, "fit_dev_micro_f_beta": 0.3,
+             "gate_passed_but_lost": True, "fit_dev_objective_f": 0.3,
              "prescreen": {"n_images": 36}, "tiling_f": {"tiled": 0.3},
              "tiling_used": True, "fit_dev_cmp": {"delta": 0.04, "ub": 0.07},
              "tiling_shortfall": {"grid": 3}, "wall_min": {"total": 10.0},
@@ -1292,7 +1292,7 @@ def test_carried_row_records_only_this_rounds_measurement(big_root, tmp_path,
     # fields; if measured, they are against the new champion — either way the
     # previous row's values do not stay
     for k in ("prescreen", "fit_dev_cmp", "tiling_shortfall", "wall_min",
-              "setting_fp", "fit_dev_micro_f_beta"):
+              "setting_fp", "fit_dev_objective_f"):
         assert row.get(k) is None or row[k] != src.get(k), k
 
 
@@ -1317,3 +1317,69 @@ def test_planner_cannot_stop_the_run(big_root, tmp_path, monkeypatch):
     assert result.decisions[1].get("evaluated")
     assert result.stopped == "empty_rounds"
     assert kinds[-2:] == ["no_candidates", "no_candidates"]
+
+
+def test_history_champion_carries_per_class_fit_dev_f(big_root, tmp_path, monkeypatch):
+    """The history's champion summary carries per-class fit_dev F(β) — the macro planner reads it."""
+    from agentic_configuration_search.config import config_from_dict
+    monkeypatch.setattr(gateway, "infer_config", _fake_infer(_gt_lookup(big_root)))
+    out = tmp_path / "run"
+    cfg = config_from_dict({"dataset": str(big_root), "objective": "macro", "rounds": 1,
+                            "planner": {"kind": "deterministic"}})
+    run_rounds(big_root, out_dir=out, planner="deterministic", rounds=1, cfg=cfg, **_fakes())
+    hist = [json.loads(x) for x in (out / "history.jsonl").read_text().splitlines()]
+    per = hist[-1]["champion"]["fit_dev_class_f"]
+    from agentic_configuration_search.core.data import load_dataset
+    names = [c.name for c in load_dataset(big_root, seed=0).ontology.classes]
+    assert list(per) == names and all(0.0 <= v <= 1.0 for v in per.values())
+
+
+def test_resume_refuses_a_different_objective(big_root, tmp_path, monkeypatch):
+    """A run's rounds are compared on one metric — a run started on macro is not resumed on micro."""
+    from agentic_configuration_search.config import config_from_dict
+    monkeypatch.setattr(gateway, "infer_config", _fake_infer(_gt_lookup(big_root)))
+    out = tmp_path / "run"
+    macro = config_from_dict({"dataset": str(big_root), "objective": "macro", "rounds": 1,
+                              "planner": {"kind": "deterministic"}})
+    run_rounds(big_root, out_dir=out, planner="deterministic", rounds=1, cfg=macro, **_fakes())
+    hist = [json.loads(x) for x in (out / "history.jsonl").read_text().splitlines()]
+    assert {e["champion"]["objective"] for e in hist} == {"macro"}
+    micro = config_from_dict({"dataset": str(big_root), "rounds": 2,
+                              "planner": {"kind": "deterministic"}})
+    with pytest.raises(ValueError, match="objective=macro"):
+        run_rounds(big_root, out_dir=out, planner="deterministic", rounds=2, cfg=micro,
+                   resume=True, **_fakes())
+
+
+def test_resume_refuses_a_different_beta(big_root, tmp_path, monkeypatch):
+    """β must be the same within a run too — a β other than the history's is not resumed."""
+    from agentic_configuration_search.config import config_from_dict
+    monkeypatch.setattr(gateway, "infer_config", _fake_infer(_gt_lookup(big_root)))
+    out = tmp_path / "run"
+    first = config_from_dict({"dataset": str(big_root), "beta": 2.0, "rounds": 1,
+                              "planner": {"kind": "deterministic"}})
+    run_rounds(big_root, out_dir=out, planner="deterministic", rounds=1, cfg=first, **_fakes())
+    hist = [json.loads(x) for x in (out / "history.jsonl").read_text().splitlines()]
+    assert {e["champion"]["beta"] for e in hist} == {2.0}
+    other = config_from_dict({"dataset": str(big_root), "rounds": 2,
+                              "planner": {"kind": "deterministic"}})
+    with pytest.raises(ValueError, match="beta=2"):
+        run_rounds(big_root, out_dir=out, planner="deterministic", rounds=2, cfg=other,
+                   resume=True, **_fakes())
+
+
+@pytest.mark.parametrize("drop", [("objective", "beta"), ("beta",)])
+def test_resume_refuses_a_run_without_recorded_scoring(big_root, tmp_path, monkeypatch, drop):
+    """A history without the objective (or β) record is not resumed — the rounds' metric is unknown."""
+    monkeypatch.setattr(gateway, "infer_config", _fake_infer(_gt_lookup(big_root)))
+    out = tmp_path / "run"
+    run_rounds(big_root, out_dir=out, planner="deterministic", rounds=1, **_fakes())
+    hist = out / "history.jsonl"
+    rows = [json.loads(x) for x in hist.read_text().splitlines()]
+    for r in rows:
+        for k in drop:
+            r["champion"].pop(k, None)
+    hist.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    with pytest.raises(ValueError, match="records no objective and beta"):
+        run_rounds(big_root, out_dir=out, planner="deterministic", rounds=2, resume=True,
+                   **_fakes())

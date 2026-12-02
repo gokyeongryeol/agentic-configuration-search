@@ -199,7 +199,8 @@ def main(argv=None) -> int:
 
     ds = load_dataset(Path(cfg.dataset).resolve(), seed=cfg.split.seed,
                       fit_train_ratio=cfg.split.fit_train_ratio)
-    champ = json.loads((run_dir / "champion.json").read_text())
+    from agentic_configuration_search.core.io import upgrade_score_keys
+    champ = upgrade_score_keys(json.loads((run_dir / "champion.json").read_text()))
     axes = champ["axes"]
     active = _active(champ)
     log.info("champion components on = %s", active)
@@ -237,20 +238,21 @@ def main(argv=None) -> int:
     mats_full = Materials.load(champ["materials_dir"])
     resc_full = load_rescorer()
 
-    recorded = json.loads((run_dir / "champion_eval.json").read_text()).get("micro_f_beta")
+    recorded = upgrade_score_keys(json.loads(
+        (run_dir / "champion_eval.json").read_text())).get("objective_f")
     # ---- reference: re-measure the full champion on holdout (left side of the paired comparison) ----
     lam_full = champ.get("adapt_lambda")
     apply_detector_state(detector_hooks, champ.get("weights"), champ.get("adapt_root"),
                          lam_full)
     ev_full = evaluate(setting_full, mats_full, resc_full)
-    log.info("champion holdout micro = %.4f (recorded %s)", ev_full["micro_f_beta"],
+    log.info("champion holdout %s F = %.4f (recorded %s)", cfg.objective, ev_full["objective_f"],
              recorded)
-    results["champion_micro"] = ev_full["micro_f_beta"]
-    results["champion_micro_recorded"] = recorded
+    results["champion_objective_f"] = ev_full["objective_f"]
+    results["champion_objective_f_recorded"] = recorded
     # a wrong reference makes every marginal contribution wrong — do not go on silently
-    if recorded is not None and abs(ev_full["micro_f_beta"] - recorded) > 0.02:
+    if recorded is not None and abs(ev_full["objective_f"] - recorded) > 0.02:
         log.error("the reference re-measurement disagrees with the record: %.4f vs %.4f "
-                  "— stopping", ev_full["micro_f_beta"], recorded)
+                  "— stopping", ev_full["objective_f"], recorded)
         Path(args.out).write_text(json.dumps(results, indent=2, ensure_ascii=False))
         return 3
 
@@ -297,17 +299,18 @@ def main(argv=None) -> int:
         g = gate(ev2["records"], ev_full["records"], cat_ids=cat_ids,
                  iou_thr=cfg.detector.iou_threshold, margin=0.0,
                  n_boot=cfg.gate.bootstrap, seed=cfg.run_seed,
-                 alpha=1.0 - cfg.gate.confidence, beta=cfg.beta)
+                 alpha=1.0 - cfg.gate.confidence, beta=cfg.beta,
+                 objective=cfg.objective)
         results["ablations"].append({
             "component": drop,
             "also_dropped": also,
-            "micro_without": ev2["micro_f_beta"],
-            "marginal": ev_full["micro_f_beta"] - ev2["micro_f_beta"],
+            "objective_f_without": ev2["objective_f"],
+            "marginal": ev_full["objective_f"] - ev2["objective_f"],
             "marginal_boot": g["delta"],
             "ci_lo": g["lo"], "significant": bool(g["adopted"]),
         })
         log.info("%s: without=%.4f  marginal=%+.4f  lower=%+.4f  significant=%s",
-                 drop, ev2["micro_f_beta"], ev_full["micro_f_beta"] - ev2["micro_f_beta"],
+                 drop, ev2["objective_f"], ev_full["objective_f"] - ev2["objective_f"],
                  g["lo"], g["adopted"])
 
     apply_detector_state(detector_hooks, champ.get("weights"), champ.get("adapt_root"),

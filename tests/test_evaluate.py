@@ -46,7 +46,7 @@ def test_tau_is_estimated_on_test_not_carried_from_screen(dataset_root, monkeypa
     # this guards "re-estimates", not a specific value.
     assert 0.2 < out["tau_test"][1] <= 0.6
     assert 0.2 < out["tau_test"][2] <= 0.6
-    assert out["micro_f_beta"] == pytest.approx(1.0)
+    assert out["objective_f"] == pytest.approx(1.0)
     assert len(out["records"]) == len(test.images)
     # floor records keep FPs below the cut (input for below_threshold diagnosis)
     n_floor = sum(len(r["detections"]) for r in out["floor_records"])
@@ -126,8 +126,8 @@ def test_beta_flows_into_tau_and_micro(dataset_root, monkeypatch):
     cfg2 = config_from_dict({"dataset": "x", "beta": 2.0})
     out1 = evaluate_on_holdout(CFG, object(), test, ds.ontology, setting, Materials())
     out2 = evaluate_on_holdout(cfg2, object(), test, ds.ontology, setting, Materials())
-    assert out1["micro_f_beta"] == pytest.approx(2 / 3)          # F1
-    assert out2["micro_f_beta"] == pytest.approx(5 * 0.5 / 4.5)  # F2 ≈ 0.5556
+    assert out1["objective_f"] == pytest.approx(2 / 3)          # F1
+    assert out2["objective_f"] == pytest.approx(5 * 0.5 / 4.5)  # F2 ≈ 0.5556
 
 
 def test_eval_artifact_keeps_candidate_records(tmp_path):
@@ -209,7 +209,7 @@ def test_gate_min_delta_config_default_and_validation():
 
 
 def test_setting_thresholds_refines_by_micro_f_unless_turned_off():
-    """The τ rule holdout scoring, screen and the rescorer share — with search.tau_micro
+    """The τ rule holdout scoring, screen and the rescorer share — with search.tau_refine
     it is refined on micro F and turns off a class that only gives FPs; with false it
     is the per-class F(β)-max as is."""
     from tests.test_metrics import _junk_class_image
@@ -217,7 +217,7 @@ def test_setting_thresholds_refines_by_micro_f_unless_turned_off():
     from agentic_configuration_search.eval.evaluate import setting_thresholds
     recs = [_junk_class_image(i) for i in range(10)]
     on = setting_thresholds(CFG, recs, [1, 2], [1, 2])
-    off = setting_thresholds(config_from_dict({"dataset": "x", "search": {"tau_micro": False}}),
+    off = setting_thresholds(config_from_dict({"dataset": "x", "search": {"tau_refine": False}}),
                              recs, [1, 2], [1, 2])
     assert on[2] == metrics.OFF_THRESHOLD and off[2] <= 0.2        # not turned off: FPs stay
     assert on[1] == off[1]
@@ -239,3 +239,73 @@ def test_rescored_scoring_uses_the_same_threshold_rule(dataset_root, monkeypatch
     out = rescore.rescored_split_score(CFG, ds, setting, None, preds, split)
     assert out["thresholds"][2] == metrics.OFF_THRESHOLD
     assert out["per_class"][2]["threshold"] == metrics.OFF_THRESHOLD
+
+
+def test_objective_macro_scores_holdout_by_the_class_mean(dataset_root, monkeypatch):
+    """cfg.objective runs through holdout scoring — hitting only class 1 gives micro
+    the F of TP 1 / FN 1, and macro the mean of (class 1 F = 1, class 2 F = 0)."""
+    ds = load_dataset(dataset_root, seed=0, fit_train_ratio=0.8)
+    test = ds.holdout
+
+    def fake_infer(ctx, client, config, queries, ontology, image_paths,
+                   alias_to_name=None, **kw):
+        return [[{"box": list(a.bbox_xyxy), "score": 0.6, "category_id": a.category_id}
+                 for a in e.annotations if a.category_id == 1]
+                for e in test.images]
+
+    monkeypatch.setattr(gateway, "infer_config", fake_infer)
+    setting = _setting({1: {"config_id": 0, "modality": "text", "threshold": 0.5,
+                            "f_beta": 0.0},
+                        2: {"config_id": 0, "modality": "text", "threshold": 0.5,
+                            "f_beta": 0.0}})
+    macro = config_from_dict({"dataset": "x", "objective": "macro"})
+    out_micro = evaluate_on_holdout(CFG, object(), test, ds.ontology, setting, Materials())
+    out_macro = evaluate_on_holdout(macro, object(), test, ds.ontology, setting, Materials())
+    assert out_micro["objective_f"] == pytest.approx(2 / 3)
+    assert out_macro["objective_f"] == pytest.approx(0.5)
+
+
+def test_objective_macro_keeps_classes_that_score_and_turns_off_those_that_cannot():
+    """macro: the per-class F(β)-max τ is already optimal, so a class with F > 0 keeps
+    it (micro would turn class 2 off). A class with F = 0 at every τ is turned off —
+    macro stays the same and only its FPs go."""
+    from tests.test_metrics import _junk_class_image
+    from agentic_configuration_search.core import metrics
+    from agentic_configuration_search.eval.evaluate import setting_thresholds
+    recs = [_junk_class_image(i) for i in range(10)]
+    macro_cfg = config_from_dict({"dataset": "x", "objective": "macro"})
+    per_class_cfg = config_from_dict({"dataset": "x", "search": {"tau_refine": False}})
+    macro = setting_thresholds(macro_cfg, recs, [1, 2], [1, 2])
+    assert macro == setting_thresholds(per_class_cfg, recs, [1, 2], [1, 2])
+    assert macro[2] < 1.0                               # the micro refinement turns it off
+    hopeless = [{**r, "detections": [d for d in r["detections"]
+                                      if not (d["category_id"] == 2 and d["box"][0] == 50)]}
+                for r in recs]                          # drop class 2's only TP
+    out = setting_thresholds(macro_cfg, hopeless, [1, 2], [1, 2])
+    assert out[2] == metrics.OFF_THRESHOLD and out[1] == macro[1]
+    assert setting_thresholds(
+        config_from_dict({"dataset": "x", "objective": "macro",
+                          "search": {"tau_refine": False}}),
+        hopeless, [1, 2], [1, 2])[2] < 1.0              # off: the per-class τ as is
+
+
+def test_gate_judges_the_configured_objective():
+    """The gate's Δ is measured on the objective — micro and macro Δ differ on the same records."""
+    from tests.test_metrics import _two_class_records
+    from agentic_configuration_search.core import metrics
+    cand = _two_class_records()
+    champ = [{**r, "detections": [d for d in r["detections"] if d["category_id"] == 1]}
+             for r in cand]
+    for obj in ("micro", "macro"):
+        out = gate(champ, cand, cat_ids=[1, 2], iou_thr=0.5, margin=-1.0, objective=obj)
+        want = (metrics.records_objective_f(cand, [1, 2], 0.5, objective=obj)
+                - metrics.records_objective_f(champ, [1, 2], 0.5, objective=obj))
+        assert out["delta"] == pytest.approx(want)
+        assert obj in out["reason"]
+
+
+def test_runner_gate_passes_the_objective():
+    import inspect
+    from agentic_configuration_search.loop import runner
+
+    assert "objective=self.cfg.objective" in inspect.getsource(runner.Loop._gate)

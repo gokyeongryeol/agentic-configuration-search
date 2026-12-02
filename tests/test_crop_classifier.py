@@ -162,7 +162,7 @@ def test_arm_tripwire_skips_training(dataset_root, tmp_path, monkeypatch):
                              "neg_eta": None, "tiling": None}],
                 "per_class": {1: {"config_id": 0, "modality": "text",
                                   "threshold": 0.5, "f_beta": 0.5}},
-                "fit_dev_micro_f_beta": 0.5}
+                "fit_dev_objective_f": 0.5}
 
     from agentic_configuration_search.fitting.materials import Materials
 

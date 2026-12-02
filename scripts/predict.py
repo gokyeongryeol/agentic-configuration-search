@@ -160,7 +160,8 @@ def main(argv=None) -> int:
     from agentic_configuration_search.loop import rescore
 
     run_dir = Path(args.run_dir).resolve()
-    champ = json.loads((run_dir / "champion.json").read_text())
+    from agentic_configuration_search.core.io import upgrade_score_keys
+    champ = upgrade_score_keys(json.loads((run_dir / "champion.json").read_text()))
     for rule in args.rewrite_root:
         old, _, new = rule.partition("=")
         champ = json.loads(json.dumps(champ).replace(old, new))
@@ -253,18 +254,20 @@ def main(argv=None) -> int:
 
     if not args.images:      # with GT, report metrics too
         recs = metrics.per_image_records(split, paths, dets)
-        micro = metrics.records_micro_f_beta(recs, [c.id for c in ds.ontology.classes],
-                                             iou_thr=cfg.detector.iou_threshold, beta=cfg.beta)
-        print(f"{args.split} micro F(β) {micro:.4f}  (holdout at adoption {champ['micro_f_beta']:.4f})")
+        score = metrics.records_objective_f(recs, [c.id for c in ds.ontology.classes],
+                                            cfg.detector.iou_threshold, beta=cfg.beta,
+                                            objective=cfg.objective)
+        print(f"{args.split} {cfg.objective} F(β) {score:.4f}  "
+              f"(holdout at adoption {champ['objective_f']:.4f})")
         # Metrics sidecar — printing alone would mean scraping logs. Boxes in
         # predictions.json are rounded to 2 decimals, flipping a few IoU-0.5 borderline
         # matches, so values recomputed from that artifact differ slightly (≲5e-4).
         # **This value is canonical.**
         side = out_path.with_suffix(".metrics.json")
-        side.write_text(json.dumps({"split": args.split, "micro_f_beta": float(micro),
-                                    "beta": float(cfg.beta),
+        side.write_text(json.dumps({"split": args.split, "objective_f": float(score),
+                                    "beta": float(cfg.beta), "objective": cfg.objective,
                                     "iou_threshold": float(cfg.detector.iou_threshold),
-                                    "micro_f_beta_at_adoption": float(champ["micro_f_beta"]),
+                                    "objective_f_at_adoption": float(champ["objective_f"]),
                                     "n_images": len(paths)}, indent=2))
         print(f"→ {side}")
     return 0

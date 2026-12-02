@@ -11,7 +11,7 @@ RES = validate_axes({"rescorer": True})
 
 
 def _row(r, champ, cands, adopted=None, evaluated=()):
-    ev = {cid: {"micro_f_beta": 0.5, "gate": {"adopted": cid == adopted}}
+    ev = {cid: {"objective_f": 0.5, "gate": {"adopted": cid == adopted}}
           for cid in evaluated}
     return {"round": r, "champion": {"axes": champ},
             "candidates": cands,

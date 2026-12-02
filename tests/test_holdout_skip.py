@@ -25,7 +25,7 @@ from tests.test_time_efficiency import _llm_by_round
 # --- pick rule (pure function) ---------------------------------------------------------
 
 def _e(cid, fd, cmp=None):
-    out = {"id": cid, "fit_dev_micro_f_beta": fd}
+    out = {"id": cid, "fit_dev_objective_f": fd}
     if cmp is not None:
         out["fit_dev_cmp"] = cmp
     return out
@@ -122,7 +122,7 @@ def test_clear_fit_dev_loser_never_reaches_holdout(big_root, tmp_path,  # noqa: 
     assert row["skipped"] == "fit_dev_lost"
     assert row["fit_dev_cmp"]["ub"] < 0 and "holdout" in row["note"]
     # the screen record stays — the ledger counts it as a clear loss
-    assert row["fit_dev_micro_f_beta"] is not None and row.get("setting_fp")
+    assert row["fit_dev_objective_f"] is not None and row.get("setting_fp")
     assert "r1_neg" not in evaluated
     d = h[1]["decision"]
     assert "r1_neg" in d["skipped"] and not d.get("evaluated")

@@ -110,7 +110,7 @@ def fit_for_setting(cfg, client, ds, setting: dict, materials: Materials,
 
 def champion_scores(cfg, ds, setting: dict, champion: Rescorer, dev_preds: dict,
                     dev_split) -> dict:
-    """Two micro F(β) of the candidate's fit_dev predictions under the champion's
+    """Two decision-metric F(β) of the candidate's fit_dev predictions under the champion's
     discriminator — a record of how scoring without refitting the discriminator
     would have gone (never used for a decision).
 
@@ -125,7 +125,7 @@ def champion_scores(cfg, ds, setting: dict, champion: Rescorer, dev_preds: dict,
         max_threshold_candidates=cfg.search.max_threshold_candidates, beta=cfg.beta,
         area_stats=ds.train.area_stats())
     return {name: rescored_split_score(cfg, ds, setting, r, dev_preds,
-                                       dev_split)["micro_f_beta"]
+                                       dev_split)["objective_f"]
             for name, r in (("champion_rescorer", champion),
                             ("champion_disc_alpha", realpha))}
 
@@ -139,7 +139,7 @@ def apply_to_preds(cfg, ds, setting, rescorer, preds: dict) -> dict:
 
 def rescored_split_score(cfg, ds, setting: dict, rescorer, preds: dict,
                          split) -> dict:
-    """Re-estimate thresholds on rescored scores -> micro (same shape as
+    """Re-estimate thresholds on rescored scores -> the decision metric (same shape as
     eval.evaluate.score_setting, but reuses preds instead of re-running inference)."""
     preds = apply_to_preds(cfg, ds, setting, rescorer, preds)
     paths = [split.image_path(e) for e in split.images]
@@ -162,10 +162,10 @@ def rescored_split_score(cfg, ds, setting: dict, rescorer, preds: dict,
     records = per_image_records(split, paths, kept)
     cat_ids = [c.id for c in ds.ontology.classes]
     iou = cfg.detector.iou_threshold
-    micro = float(metrics.records_micro_f_beta(records, cat_ids, iou_thr=iou,
-                                           beta=cfg.beta))
+    score = float(metrics.records_objective_f(records, cat_ids, iou, beta=cfg.beta,
+                                              objective=cfg.objective))
     return {"per_class": per_class, "thresholds": thresholds,
-            "micro_f_beta": micro, "records": records, "floor_records": floor_recs,
+            "objective_f": score, "records": records, "floor_records": floor_recs,
             "per_class_prf": {cid: metrics.class_prf_at(records, cid, 0.0, iou)
                               for cid in cat_ids}}
 
@@ -187,7 +187,7 @@ def rescored_screen(cfg, ds, setting: dict, rescorer, dev_preds: dict) -> dict:
                                             cfg.detector.iou_threshold)}
               if out.get("records") is not None else {})
     return {"configs": setting["configs"], "per_class": out["per_class"],
-            "fit_dev_micro_f_beta": out["micro_f_beta"],
+            "fit_dev_objective_f": out["objective_f"],
             "modality_diagnostic": setting.get("modality_diagnostic", {})} \
         | counts | ({"fit_dev_counts_raw": raw} if raw is not None else {}) \
         | ({"tiling_f": setting["tiling_f"]} if setting.get("tiling_f") else {})
@@ -199,6 +199,6 @@ def rescored_evaluate(cfg, client, ds, setting: dict, materials: Materials,
     hold_preds, _ = split_preds(cfg, client, ds, setting, materials,
                                 ds.holdout, "ho")
     out = rescored_split_score(cfg, ds, setting, rescorer, hold_preds, ds.holdout)
-    return {"tau_test": out["thresholds"], "micro_f_beta": out["micro_f_beta"],
+    return {"tau_test": out["thresholds"], "objective_f": out["objective_f"],
             "per_class_prf": out["per_class_prf"], "records": out["records"],
             "floor_records": out["floor_records"]}

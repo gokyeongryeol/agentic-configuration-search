@@ -81,7 +81,7 @@ def test_champion_scores_on_the_candidate_dev_preds(tmp_path):
     rescorer, _ = _fit(tmp_path, _rs(**rs))
     cfg, ds, setting, preds = _setting_and_ds(tmp_path, rs)
     own = rescore.rescored_split_score(cfg, ds, setting, rescorer, preds,
-                                       ds.fit_dev)["micro_f_beta"]
+                                       ds.fit_dev)["objective_f"]
     got = rescore.champion_scores(cfg, ds, setting, rescorer, preds, ds.fit_dev)
     assert set(got) == {"champion_rescorer", "champion_disc_alpha"}
     assert got["champion_rescorer"] == own and got["champion_disc_alpha"] == own
@@ -96,7 +96,7 @@ def test_rescorer_record_is_artifact_only():
     assert _rescorer_record(c) == {"rescorer_min": {"infer_train": 1.0},
                                    "rescorer_cmp": {"refit": 0.5}}
     assert _rescorer_record({}) == {}
-    row = {"id": "c", "axes": {"rescorer": True}, "fit_dev_micro_f_beta": 0.5,
+    row = {"id": "c", "axes": {"rescorer": True}, "fit_dev_objective_f": 0.5,
            "rescorer_min": {"infer_train": 1.0}, "rescorer_cmp": {"refit": 0.5}}
     hist = [{"round": 1, "champion": {"axes": {}}, "candidates": [row],
              "decision": {"adopted": False}}]
@@ -121,7 +121,7 @@ def test_loop_compares_against_the_saved_champion_rescorer(tmp_path):
                          _champion={"rescorer_path": str(tmp_path / "rescorer.json")})
     entry = {}
     Loop._rescorer_compare(me, entry, setting, preds, refit)
-    assert entry["_rescorer_cmp"]["refit"] == refit["fit_dev_micro_f_beta"]
+    assert entry["_rescorer_cmp"]["refit"] == refit["fit_dev_objective_f"]
     assert set(entry["_rescorer_cmp"]) == {"refit", "champion_rescorer",
                                            "champion_disc_alpha"}
     me._champion = {}
@@ -141,7 +141,7 @@ def test_compare_failure_is_recorded_not_raised(tmp_path):
                                                       ontology=None),
                          _champion={"rescorer_path": str(tmp_path / "missing.json")})
     entry = {"id": "c"}
-    Loop._rescorer_compare(me, entry, {}, {}, {"fit_dev_micro_f_beta": 0.5})
+    Loop._rescorer_compare(me, entry, {}, {}, {"fit_dev_objective_f": 0.5})
     assert entry["_rescorer_cmp"]["refit"] == 0.5 and "error" in entry["_rescorer_cmp"]
 
 

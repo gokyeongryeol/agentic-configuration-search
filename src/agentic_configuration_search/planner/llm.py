@@ -219,7 +219,7 @@ def _compact_diagnosis(diagnosis: dict) -> dict:
                 c[f"{side}_total"] = len(detail)
         _merge_notes(c)          # needs the image/box join, so before _slim_rows
         _slim_rows(c)
-        # the stored key "test" is legacy — the prompt carries it as held_out
+        # the stored key "test" is the holdout diagnosis — the prompt carries it as held_out
         out["held_out" if split == "test" else split] = c
     return _round_floats(out)
 
@@ -646,7 +646,8 @@ def _outcome_lines(rows: list[dict], champion: dict) -> list[str]:
     return lines
 
 
-def _compact_history(history: list[dict], window: int = MAX_HISTORY) -> list[dict]:
+def _compact_history(history: list[dict], window: int = MAX_HISTORY,
+                     objective: str = "micro") -> list[dict]:
     """Per round: trajectory, candidate deltas, and verdicts only — large
     record-like fields are left out.
 
@@ -654,9 +655,11 @@ def _compact_history(history: list[dict], window: int = MAX_HISTORY) -> list[dic
     in later rounds.
 
     *How badly* a candidate was rejected is included too: holdout score
-    (held_out_micro_f_beta) and gate Δ / CI lower bound, fit_dev score, and the
+    (held_out_<objective>_f) and gate Δ / CI lower bound, fit_dev score, and the
     skip reason (reason — English, _reason) — so a near miss can be told from a
-    clear regression."""
+    clear regression. Score field names carry the decision metric (micro|macro) so
+    the planner knows what is measured."""
+    fd_key, ho_key = f"fit_dev_{objective}_f", f"held_out_{objective}_f"
     out = []
     # window=0 means "no history" — history[-0:] is the whole list in Python.
     start = max(len(history) - window, 0) if window > 0 else len(history)
@@ -683,11 +686,11 @@ def _compact_history(history: list[dict], window: int = MAX_HISTORY) -> list[dic
                 row["adopted"] = c["adopted"]
             if c.get("skipped"):
                 row["skipped"] = c["skipped"]
-            if c.get("fit_dev_micro_f_beta") is not None:
-                row["fit_dev_micro_f_beta"] = c["fit_dev_micro_f_beta"]
+            if c.get("fit_dev_objective_f") is not None:
+                row[fd_key] = c["fit_dev_objective_f"]
             cmp = c.get("fit_dev_cmp") or (c.get("prescreen") or {}).get("fit_dev_cmp")
             if cmp:
-                # (candidate − champion) fit_dev micro F and its bootstrap upper bound — how badly it lost
+                # (candidate − champion) fit_dev score and its bootstrap upper bound — how badly it lost
                 row["fit_dev_cmp"] = {k: cmp[k] for k in ("delta", "ub") if k in cmp}
             if c.get("lost_values"):
                 row["lost_values"] = c["lost_values"]   # it was a variant of a clearly-lost value
@@ -719,18 +722,18 @@ def _compact_history(history: list[dict], window: int = MAX_HISTORY) -> list[dic
                 row["same_as"] = c["same_as"]     # "champion" counts as a failure of the axis
             ev = evaluated.get(c.get("id"))
             if ev:
-                row["held_out_micro_f_beta"] = ev.get("micro_f_beta")
+                row[ho_key] = ev.get("objective_f")
                 g = ev.get("gate") or {}
                 row["gate_delta"] = g.get("delta")
                 row["gate_ci_lo"] = g.get("lo")
             cands.append(row)
         out.append({
             "round": e.get("round"),
-            "champion_micro_f_beta": e.get("champion", {}).get("micro_f_beta"),
-            # the same yardstick as candidates' fit_dev_micro_f_beta — whether
+            f"champion_{objective}_f": e.get("champion", {}).get("objective_f"),
+            # the same yardstick as candidates' fit_dev_objective_f — whether
             # tiling "helped"
-            "champion_fit_dev_micro_f_beta":
-                e.get("champion", {}).get("fit_dev_micro_f_beta"),
+            f"champion_fit_dev_{objective}_f":
+                e.get("champion", {}).get("fit_dev_objective_f"),
             "champion_axes": _on_axes(e.get("champion", {}).get("axes")),
             "adopted": d.get("adopted"), "adopted_id": d.get("id"),
             "candidates": cands,
@@ -763,17 +766,18 @@ def _budget_lines(budget: dict | None) -> list[str]:
     return lines
 
 
-def _champion_block(history: list[dict]) -> str:
-    """The current champion in one line — axes on, holdout and fit_dev micro F,
-    adoption round, serving cost."""
+def _champion_block(history: list[dict], objective: str = "micro") -> str:
+    """The current champion in one line — axes on, holdout and fit_dev decision
+    metric, adoption round, serving cost. With macro, one more line of per-class
+    fit_dev F shows which classes pull the mean down."""
     ch = (history[-1].get("champion") or {}) if history else {}
     parts = [json.dumps(_on_axes(ch.get("axes")), ensure_ascii=False)
              + " (only axes that are ON; {} = the baseline, every axis at its safe point)"]
     nums = []
-    if ch.get("micro_f_beta") is not None:
-        nums.append(f"held-out micro F {ch['micro_f_beta']:.4f}")
-    if ch.get("fit_dev_micro_f_beta") is not None:
-        nums.append(f"fit_dev micro F {ch['fit_dev_micro_f_beta']:.4f}")
+    if ch.get("objective_f") is not None:
+        nums.append(f"held-out {objective} F {ch['objective_f']:.4f}")
+    if ch.get("fit_dev_objective_f") is not None:
+        nums.append(f"fit_dev {objective} F {ch['fit_dev_objective_f']:.4f}")
     if ch.get("round") is not None:
         nums.append(f"adopted in round {ch['round']} ({ch.get('id')})")
     if ch.get("forwards_per_image"):
@@ -781,6 +785,11 @@ def _champion_block(history: list[dict]) -> str:
         nums.append(f"{n} detector pass{'es' if n != 1 else ''} per image")
     if nums:
         parts.append("; ".join(nums))
+    per = ch.get("fit_dev_class_f") or {}
+    if objective == "macro" and per:
+        parts.append("Per-class fit_dev F (the objective is their mean): "
+                     + ", ".join(f"{k} {float(v):.3f}" for k, v in
+                                 sorted(per.items(), key=lambda kv: kv[1])))
     return "\n".join(parts)
 
 
@@ -884,7 +893,7 @@ def _shift_lines(history: list[dict], changes: list[dict] | None, n: int) -> lis
     return lines
 
 
-def _older_lines(history: list[dict], window: int) -> list[str]:
+def _older_lines(history: list[dict], window: int, objective: str = "micro") -> list[str]:
     """Rounds outside the detailed window — one line per round (the adopted
     increment and Δ, or no adoption and the number of candidates)."""
     end = max(len(history) - window, 0) if window > 0 else len(history)
@@ -895,15 +904,15 @@ def _older_lines(history: list[dict], window: int) -> list[str]:
         ch = e.get("champion") or {}
         cands = [c for c in e.get("candidates", [])]
         if e.get("round", 0) == 0 or d.get("kind") == "baseline":
-            lines.append(f"R{e.get('round', 0)}: baseline, held-out micro F "
-                         f"{ch.get('micro_f_beta', 0.0):.4f}")
+            lines.append(f"R{e.get('round', 0)}: baseline, held-out {objective} F "
+                         f"{ch.get('objective_f', 0.0):.4f}")
             continue
         evaluated = d.get("evaluated") or {}
         if d.get("adopted"):
             g = (evaluated.get(d.get("id")) or {}).get("gate") or {}
             lines.append(
                 f"R{e['round']}: adopted {_adopted_label(history, i)}"
-                + f" -> held-out micro F {ch.get('micro_f_beta', 0.0):.4f}"
+                + f" -> held-out {objective} F {ch.get('objective_f', 0.0):.4f}"
                 + (f", gate delta {g['delta']:+.4f}" if g.get("delta") is not None else "")
                 + f"; {len({c.get('id') for c in cands})} candidates")
         else:
@@ -916,10 +925,17 @@ def _older_lines(history: list[dict], window: int) -> list[str]:
     return lines[-MAX_OLDER_LINES:]
 
 
+# PROMPT's objective line — per config objective (core.metrics.OBJECTIVES)
+OBJECTIVE_LINE = {
+    "micro": "maximize micro F(beta) on a held-out split.",
+    "macro": "maximize macro F(beta) -- the mean of per-class F(beta), so every class "
+             "counts equally however few objects it has -- on a held-out split.",
+}
+
 PROMPT = """An open-vocabulary detector is being adapted to one dataset by searching
 settings: inference axes (prompts, negatives, tiling) and trained axes
 (rescorer, tune = fine-tuning the detector, crop_classifier). **Objective:
-maximize micro F(beta) on a held-out split.** Each candidate changes axes of the
+{objective_line}** Each candidate changes axes of the
 current champion; the Axis board below lists every axis, the values you may set
 now and its record.
 
@@ -963,7 +979,7 @@ Rules:
 
 ## Round history
 Recent rounds in detail (axes_delta is the change from the champion at the
-start of that round; held_out_micro_f_beta / gate_delta / gate_ci_lo are held-out
+start of that round; held_out_{objective}_f / gate_delta / gate_ci_lo are held-out
 results; expected_gain is what the planner predicted; reason says why a skipped
 candidate was dropped):
 {history}
@@ -985,7 +1001,7 @@ digest and the per-class table only, and the samples for what the errors look li
 {notes_block}
 ## Response
 Propose up to {max_candidates} candidates. For each give "axes" (only the
-changes), "expected_gain" (your estimate of the held-out micro F delta over
+changes), "expected_gain" (your estimate of the held-out {objective} F delta over
 the champion, e.g. 0.01), "cost_min" (expected minutes, from the min column of the
 Axis board),
 "differs" (for a candidate containing a clearly-lost value: what is different
@@ -1032,13 +1048,13 @@ ERROR_KINDS = (
     "tiling_artifact = a false detection from the tiled passes only; missed = a "
     "ground-truth object not detected at all; missed_small = a small object not "
     "detected; below_threshold = detected, but scored below the class threshold; "
-    "class_off = an object of a class the threshold rule turned off (leaving the class "
-    "out scored best on micro F); the fix is better scores or detection for that "
+    "class_off = an object of a class the threshold rule turned off (including the "
+    "class did not raise the objective); the fix is better scores or detection for that "
     "class, not a lower threshold.")
 
 # explanations carried only when a history row has that field — next to the data, only what is needed
 GLOSSARY = (
-    ("fit_dev_cmp", "fit_dev_cmp: delta = (candidate - champion) micro F on fit_dev, "
+    ("fit_dev_cmp", "fit_dev_cmp: delta = (candidate - champion) {objective} F on fit_dev, "
                     "ub = its paired-bootstrap upper bound; ub < 0 means it clearly "
                     "lost, ub >= 0 is a near miss (lost within noise, or won)."),
     ("tiling_used", "tiling_used=false: the screen preferred no tiling at that grid. "
@@ -1074,12 +1090,13 @@ GLOSSARY = (
 )
 
 
-def _glossary(rows: list[dict]) -> str:
+def _glossary(rows: list[dict], objective: str = "micro") -> str:
     """Explains only the fields present in the detailed history's candidate rows
     (_compact_history) — judged by key, so a field name that happens to appear in
     a value string does not count."""
     keys = {k for e in rows for c in e.get("candidates", []) for k in c}
-    lines = [f"- {text}" for field, text in GLOSSARY if field in keys]
+    lines = [f"- {text.replace('{objective}', objective)}" for field, text in GLOSSARY
+             if field in keys]
     return ("Fields in these rows:\n" + "\n".join(lines) + "\n") if lines else ""
 
 
@@ -1188,7 +1205,7 @@ class LLMPlanner:
                  retire_after: int | None = None,
                  min_delta: float = GateCfg().min_delta,
                  margin: float = GateCfg().margin,
-                 changes: list[dict] | None = None):
+                 changes: list[dict] | None = None, objective: str = "micro"):
         self.chat = chat
         self.min_delta = min_delta             # gate.min_delta — the prompt's adoption rule
         self.margin = margin                   # gate.margin — what the lower bound must clear
@@ -1223,6 +1240,7 @@ class LLMPlanner:
         # (loop.runner.diagnosis_changes, diagnose.delta). Without it the Error
         # shift block is left out
         self.changes = list(changes or [])
+        self.objective = objective             # config objective — metric names, fields, objective line
 
     def _sanitize(self, raw, max_candidates: int, dropped: list, champion: dict) -> list[dict]:
         return sanitize_candidates(raw, max_candidates=max_candidates, dropped=dropped,
@@ -1338,7 +1356,8 @@ class LLMPlanner:
                        for c in carried]
         board = board_lines(history, values, status, disabled=self.disabled_axes,
                             banned=banned, facts=self.facts, prescreen=self.prescreen,
-                            queued={x for x in carry_lines if ", " not in x})
+                            queued={x for x in carry_lines if ", " not in x},
+                            objective=self.objective)
         board.append(_retire_line(status))
         board.append(_combos_line(history))
         if carry_lines:
@@ -1346,7 +1365,7 @@ class LLMPlanner:
                 carried="\n".join(f"- {x}" for x in carry_lines)))
         constraints = _constraint_lines(self.disabled_axes, status, champion)
         budget = _budget_lines(self.budget)
-        champion_text = _champion_block(history)
+        champion_text = _champion_block(history, self.objective)
         # when tiling cannot be proposed (disabled, OFF, every grid folded), the
         # first-grid hint is noise — not carried
         cur_grid = champion.get("tiling") or 0
@@ -1365,11 +1384,11 @@ class LLMPlanner:
 
         def build(window: int, samples: str = "full") -> list[dict]:
             diag_text = diag_text_by[samples]
-            older = _older_lines(history, window)
+            older = _older_lines(history, window, self.objective)
             # the diagnosis change at adoptions shrinks with the detailed history —
             # with a window of 0 it is not carried
             shift = _shift_lines(history, self.changes, min(window, MAX_SHIFT_ROUNDS))
-            hist_rows = _compact_history(history, window)
+            hist_rows = _compact_history(history, window, self.objective)
             hist_json = json.dumps(hist_rows, ensure_ascii=False, default=str)
             return [
                 {"role": "system", "content": SYSTEM},
@@ -1379,7 +1398,9 @@ class LLMPlanner:
                     champion=champion_text,
                     board="\n".join(board),
                     history=hist_json,
-                    glossary=_glossary(hist_rows),
+                    glossary=_glossary(hist_rows, self.objective),
+                    objective_line=OBJECTIVE_LINE[self.objective],
+                    objective=self.objective,
                     tiling_rule=(tiling_rule(self.tiling_overlap)
                                  if "tiling" not in self.disabled_axes else ""),
                     min_delta=self.min_delta,

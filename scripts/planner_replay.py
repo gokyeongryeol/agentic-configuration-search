@@ -165,7 +165,7 @@ def main(argv=None) -> int:
                 planner = LLMPlanner(
                     chat=chat, artifact_dir=Path(tmp),
                     max_candidates=cfg.planner.max_candidates,
-                    notes=cfg.dataset_notes, facts=facts,
+                    notes=cfg.dataset_notes, facts=facts, objective=cfg.objective,
                     disabled_axes=effective_disabled(cfg.search.disabled_axes, champion),
                     disabled_values=cfg.search.disabled_values,
                     tiling_overlap=cfg.search.tiling_overlap,

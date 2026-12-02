@@ -116,8 +116,8 @@ CAUSE = {
                         "The object was found, but its confidence was below the cutoff, so it "
                         "was left out.", "method"),
     "class_off": ("Objects of a kind left out of the results",
-                  "Leaving this kind out scored best overall on the photos its cutoffs were "
-                  "set on, so it is left out of the results.", "data"),
+                  "Including this kind did not raise the overall score on the photos its "
+                  "cutoffs were set on, so it is left out of the results.", "data"),
     "background": ("Background taken for an object",
                    "Something was found where there is no object.", "data"),
     "class_confusion": ("Taken for another kind",
@@ -326,15 +326,15 @@ def grey_points(hist: list[dict]) -> list[tuple[int, float]]:
         d = e.get("decision") or {}
         won = d.get("id") if d.get("adopted") else None
         for cid, ev in (d.get("evaluated") or {}).items():
-            if cid != won and ev.get("micro_f_beta") is not None:
-                out.append((e["round"], ev["micro_f_beta"]))
+            if cid != won and ev.get("objective_f") is not None:
+                out.append((e["round"], ev["objective_f"]))
     return out
 
 
 def _chart_rounds(t: dict, hist: list[dict], adopted: list[dict], path: Path) -> None:
     plt = _plt()
     xs = [r["round"] for r in t["rounds"]]
-    ys = [100 * r["champion_micro_f_beta"] for r in t["rounds"]]
+    ys = [100 * r["champion_objective_f"] for r in t["rounds"]]
     fig, ax = plt.subplots(figsize=(8, 4))
     pts = grey_points(hist)
     gx, gy = [x for x, _ in pts], [100 * y for _, y in pts]
@@ -586,12 +586,12 @@ def _summary(t: dict, before: dict, after: dict, adopted: list[dict],
            "The score is out of 100. It looks at both whether objects in the **test "
            "photos** (not used for training) were found without missing any, and whether "
            "what was found is right.", ""]
-    gain = _p1(t["final_micro_f_beta"]) - _p1(t["baseline_micro_f_beta"])
+    gain = _p1(t["final_objective_f"]) - _p1(t["baseline_objective_f"])
     if gain > 0:
-        out.append(f"- **The score rose from {_pts(t['baseline_micro_f_beta'])} to "
-                   f"{_pts(t['final_micro_f_beta'])}** (+{gain:.1f}).")
+        out.append(f"- **The score rose from {_pts(t['baseline_objective_f'])} to "
+                   f"{_pts(t['final_objective_f'])}** (+{gain:.1f}).")
     else:
-        out.append(f"- **The score is {_pts(t['final_micro_f_beta'])}, the same as at the "
+        out.append(f"- **The score is {_pts(t['final_objective_f'])}, the same as at the "
                    "start.** None of the strategies tried clearly raised it.")
     if before.get("recall") is not None and after.get("recall") is not None:
         out.append(f"- Of every 100 objects in the test photos, **{100 * before['recall']:.0f} "
@@ -680,14 +680,14 @@ def _section_dataset(facts: dict | None, ds, assets: Path, rel: str) -> list[str
 
 def _adoptions(t: dict) -> list[dict]:
     """Adoption history — gain is the difference of rounded scores out of 100."""
-    out, prev = [], t["baseline_micro_f_beta"]
+    out, prev = [], t["baseline_objective_f"]
     for r in t["rounds"]:
         if r["round"] > 0 and r["adopted"]:
             out.append({"round": r["round"], "label": strategy_label(r["adopted_delta"]),
-                        "delta": r["adopted_delta"], "score": r["champion_micro_f_beta"],
+                        "delta": r["adopted_delta"], "score": r["champion_objective_f"],
                         "prev": prev,
-                        "gain": _p1(r["champion_micro_f_beta"]) - _p1(prev)})
-        prev = r["champion_micro_f_beta"]
+                        "gain": _p1(r["champion_objective_f"]) - _p1(prev)})
+        prev = r["champion_objective_f"]
     return out
 
 
@@ -750,7 +750,7 @@ def _section_rounds(t: dict, hist: list[dict], adopted: list[dict],
     by_round: dict = {}
     for a in att:
         by_round.setdefault(a["round"], []).append(a)
-    score = {r["round"]: r["champion_micro_f_beta"] for r in t["rounds"]}
+    score = {r["round"]: r["champion_objective_f"] for r in t["rounds"]}
     out += ["**Attempts and results by round** — only attempts scored on the test photos "
             "are listed; attempts filtered out before that are only counted (✅ adopted · "
             "△ helped, but a better strategy won · ✕ not enough effect).", "",

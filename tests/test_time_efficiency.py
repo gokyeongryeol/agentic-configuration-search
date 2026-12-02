@@ -24,7 +24,7 @@ def _row(cid, tiling, *, used=None, fit_dev=None, skipped=None, **extra):
     if used is not None:
         row["tiling_used"] = used
     if fit_dev is not None:
-        row["fit_dev_micro_f_beta"] = fit_dev
+        row["fit_dev_objective_f"] = fit_dev
     if skipped:
         row["skipped"] = skipped
         if used is False:
@@ -35,8 +35,8 @@ def _row(cid, tiling, *, used=None, fit_dev=None, skipped=None, **extra):
 def _entry(r, champ_round, cands, *, champ_axes=None, champ_fit_dev=0.5):
     return {"round": r, "champion": {"axes": validate_axes(champ_axes or {}),
                                      "round": champ_round, "id": f"c{champ_round}",
-                                     "micro_f_beta": 0.5,
-                                     "fit_dev_micro_f_beta": champ_fit_dev},
+                                     "objective_f": 0.5,
+                                     "fit_dev_objective_f": champ_fit_dev},
             "candidates": cands, "decision": {"adopted": False}}
 
 
@@ -119,7 +119,7 @@ def test_tiling_gate_reads_requested_grid():
     relabelled = {"id": "t2", "axes": validate_axes({"alias": "vlm"}),
                   "requested_axes": validate_axes({"tiling": 2, "alias": "vlm"}),
                   "tiling_used": False, "unused_axes": ["tiling"],
-                  "fit_dev_micro_f_beta": 0.7}
+                  "fit_dev_objective_f": 0.7}
     hist = [_entry(0, 0, []), _entry(1, 0, [relabelled])]
     assert tiling_gate(hist).folded_at == 2
 
@@ -350,7 +350,7 @@ def test_prescreen_pass_keeps_full_screen_numbers(big_root, tmp_path,  # noqa: F
         recs.append({c["id"]: c for c in _hist(tmp_path / name)[1]["candidates"]}["r1_t2"])
     on, off = recs
     assert on.get("skipped") is None and on["tiling_used"] is True
-    assert on["fit_dev_micro_f_beta"] == off["fit_dev_micro_f_beta"]
+    assert on["fit_dev_objective_f"] == off["fit_dev_objective_f"]
     assert on["prescreen"]["passed"] is True and "prescreen" not in off
 
 

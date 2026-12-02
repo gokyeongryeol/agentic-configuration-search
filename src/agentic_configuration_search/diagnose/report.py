@@ -5,8 +5,7 @@ Inputs are only the run directory's ledger (history.jsonl) and round
 artifacts — no inference, so it runs without a GPU. The run report (report.md)
 is drawn from these by diagnose.story.
 
-"test" in artifact names (diagnosis_test.json) is the legacy name for the
-holdout split.
+"test" in artifact names (diagnosis_test.json) refers to the holdout split.
 """
 
 from __future__ import annotations
@@ -14,12 +13,28 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ..core.io import upgrade_score_keys
+
 
 def _history(run_dir: Path) -> list[dict]:
     p = Path(run_dir) / "history.jsonl"
     if not p.exists():
         raise FileNotFoundError(f"{p} not found — not a completed run directory")
-    return [json.loads(line) for line in p.read_text().splitlines() if line.strip()]
+    return [upgrade_score_keys(json.loads(line)) if "micro_f_beta" in line else json.loads(line)
+            for line in p.read_text().splitlines() if line.strip()]
+
+
+def _scoring(hist: list[dict]) -> tuple[str, float]:
+    """The (decision metric, β) a run scored with — the two values of the last
+    champion summary whose objective is micro|macro (β from the same row). Without a
+    record, the config defaults (micro, β = 1)."""
+    for e in reversed(hist):
+        champ = e.get("champion") or {}
+        if champ.get("objective") in ("micro", "macro"):
+            beta = champ.get("beta")
+            ok = isinstance(beta, (int, float)) and not isinstance(beta, bool)
+            return champ["objective"], (float(beta) if ok else 1.0)
+    return "micro", 1.0
 
 
 def _axes_delta(axes: dict, base: dict) -> dict:
@@ -48,14 +63,14 @@ def trajectory(run_dir: Path) -> dict:
                 "delta": _axes_delta(c.get("axes"), prev_axes),
                 "adopted": bool(c.get("adopted")),
                 "skipped": c.get("skipped"),
-                "fit_dev": c.get("fit_dev_micro_f_beta"),
-                "test": ev.get("micro_f_beta"),
+                "fit_dev": c.get("fit_dev_objective_f"),
+                "test": ev.get("objective_f"),
                 "gate_delta": gate.get("delta"),
                 "gate_ci_lo": gate.get("lo"),
             })
         rounds.append({
             "round": e["round"],
-            "champion_micro_f_beta": e["champion"]["micro_f_beta"],
+            "champion_objective_f": e["champion"]["objective_f"],
             "champion_id": e["champion"]["id"],
             "champion_axes": e["champion"].get("axes") or {},
             "adopted": bool(d.get("adopted")),
@@ -65,14 +80,16 @@ def trajectory(run_dir: Path) -> dict:
             "skipped": d.get("skipped", []),
         })
         prev_axes = e["champion"].get("axes") or {}
-    first = rounds[0]["champion_micro_f_beta"] if rounds else 0.0
-    last = rounds[-1]["champion_micro_f_beta"] if rounds else 0.0
+    first = rounds[0]["champion_objective_f"] if rounds else 0.0
+    last = rounds[-1]["champion_objective_f"] if rounds else 0.0
     champion_meta = {}
     cj = Path(run_dir) / "champion.json"
     if cj.exists():
-        champion_meta = json.loads(cj.read_text())
-    return {"rounds": rounds, "baseline_micro_f_beta": first,
-            "final_micro_f_beta": last, "gain": last - first,
+        champion_meta = _load_json(cj) or {}
+    objective, beta = _scoring(hist)
+    return {"rounds": rounds, "objective": objective, "beta": beta,
+            "baseline_objective_f": first,
+            "final_objective_f": last, "gain": last - first,
             "n_adopted": sum(1 for r in rounds if r["adopted"] and r["round"] > 0),
             "champion": champion_meta}
 
@@ -138,7 +155,8 @@ def attempts(hist: list[dict]) -> list[dict]:
 
 def _load_json(p: Path):
     try:
-        return json.loads(Path(p).read_text())
+        text = Path(p).read_text()
+        return upgrade_score_keys(json.loads(text)) if "micro_f_beta" in text else json.loads(text)
     except (OSError, ValueError):
         return None
 
@@ -193,8 +211,9 @@ def ab_compare(run_a: Path, run_b: Path, *, label_a: str = "A",
     """Compare the trajectories of two runs (e.g. deterministic vs. llm planner).
 
     Assumes both runs used the same dataset and seed. The verdict is the final
-    micro plus a side-by-side per-round table — no statistical test (a single
-    pair of runs gives no sample).
+    decision metric plus a side-by-side per-round table — no statistical test (a
+    single pair of runs gives no sample). Runs scored on different metrics
+    (objective or β) cannot be compared: winner is None.
     """
     ta, tb = trajectory(run_a), trajectory(run_b)
     rounds = []
@@ -203,16 +222,21 @@ def ab_compare(run_a: Path, run_b: Path, *, label_a: str = "A",
         rb = tb["rounds"][i] if i < len(tb["rounds"]) else None
         rounds.append({
             "round": i,
-            label_a: ra["champion_micro_f_beta"] if ra else None,
-            label_b: rb["champion_micro_f_beta"] if rb else None,
+            label_a: ra["champion_objective_f"] if ra else None,
+            label_b: rb["champion_objective_f"] if rb else None,
         })
+    comparable = (ta["objective"] == tb["objective"]
+                  and abs(ta["beta"] - tb["beta"]) < 1e-9)
     return {"rounds": rounds,
-            label_a: {"final": ta["final_micro_f_beta"], "gain": ta["gain"],
-                      "n_adopted": ta["n_adopted"]},
-            label_b: {"final": tb["final_micro_f_beta"], "gain": tb["gain"],
-                      "n_adopted": tb["n_adopted"]},
-            "winner": (label_a if ta["final_micro_f_beta"] > tb["final_micro_f_beta"]
-                       else label_b if tb["final_micro_f_beta"] > ta["final_micro_f_beta"]
+            label_a: {"final": ta["final_objective_f"], "gain": ta["gain"],
+                      "n_adopted": ta["n_adopted"], "objective": ta["objective"],
+                      "beta": ta["beta"]},
+            label_b: {"final": tb["final_objective_f"], "gain": tb["gain"],
+                      "n_adopted": tb["n_adopted"], "objective": tb["objective"],
+                      "beta": tb["beta"]},
+            "winner": (None if not comparable
+                       else label_a if ta["final_objective_f"] > tb["final_objective_f"]
+                       else label_b if tb["final_objective_f"] > ta["final_objective_f"]
                        else "tie")}
 
 

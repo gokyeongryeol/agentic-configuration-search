@@ -56,7 +56,7 @@ def test_decision_changes_when_holdout_changes(dataset_root, tmp_path, monkeypat
     assert dec_a != dec_b, \
         "decision unchanged under perturbed holdout GT — the decision does not come from holdout"
     # concretely: the holdout micro F(β) in the baseline adoption record must differ
-    assert dec_a[0]["micro_f_beta"] != pytest.approx(dec_b[0]["micro_f_beta"])
+    assert dec_a[0]["objective_f"] != pytest.approx(dec_b[0]["objective_f"])
 
 
 # --- Guard: score channel of the adoption decision ----------------------------
