@@ -26,7 +26,10 @@ weighs classes by their object count, macro weighs each class equally — macro
 protects rare classes, at the cost of a noisier holdout estimate. A run's rounds
 are compared on one metric and one β, so history's champion summary records the
 run's `objective` and `beta`, and a resume with other values (or without the
-records) is refused. Score records are `objective_f` / `fit_dev_objective_f`; the
+records) is refused. The scripts that re-measure a run (`scripts/predict.py`,
+`scripts/ablate.py`, `scripts/planner_replay.py`) refuse a config on another
+objective or β the same way (`diagnose.report.check_run_scoring` — a run without
+the records counts as micro, β = 1). Score records are `objective_f` / `fit_dev_objective_f`; the
 readers (report, `scripts/predict.py`, `scripts/ablate.py`) also read the
 `micro_f_beta` keys of runs without these records, as micro F(β)
 (`core.io.upgrade_score_keys`).

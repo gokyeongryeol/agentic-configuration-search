@@ -300,3 +300,27 @@ def test_ab_compare_counts_an_unrecorded_run_as_micro_beta_one(finished_run, tmp
         r["champion"].pop("beta", None)
     hist.write_text("".join(json.dumps(r) + "\n" for r in rows))
     assert ab_compare(finished_run, other)["winner"] == "tie"
+
+
+def test_scripts_refuse_a_config_on_another_metric(finished_run, tmp_path):
+    """predict / ablate / planner_replay re-measure a run against what it recorded —
+    a config with another objective or β is refused; an unrecorded run counts as micro, β = 1."""
+    import json
+    import shutil
+    from agentic_configuration_search.diagnose.report import check_run_scoring
+    check_run_scoring(finished_run, "micro", 1.0)
+    with pytest.raises(ValueError, match="objective=micro"):
+        check_run_scoring(finished_run, "macro", 1.0)
+    with pytest.raises(ValueError, match="beta=1"):
+        check_run_scoring(finished_run, "micro", 2.0)
+    other = tmp_path / "unrecorded"
+    shutil.copytree(finished_run, other)
+    hist = other / "history.jsonl"
+    rows = [json.loads(x) for x in hist.read_text().splitlines()]
+    for r in rows:
+        r["champion"].pop("objective", None)
+        r["champion"].pop("beta", None)
+    hist.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    check_run_scoring(other, "micro", 1.0)
+    with pytest.raises(ValueError):
+        check_run_scoring(other, "macro", 1.0)
