@@ -13,7 +13,8 @@ Metrics (per round and variant):
   invalid   response rows dropped for wrong axes or values (invalid_axes)
   hit       whether it proposed a candidate with the same increment (over the
             round's starting champion, by request) as the one actually adopted
-            that round — a round won by a carried candidate cannot hit by design
+            that round — a round won by a carried candidate or the tune_first rule
+            candidate (source rule) cannot hit by design
   prompt    first-prompt length (characters)
 
 before's off_hit is "candidates it would have saved knowing OFF", after's off_hit
@@ -115,7 +116,8 @@ def main(argv=None) -> int:
     from agentic_configuration_search.core.data import load_dataset, prescreen_subset
     from agentic_configuration_search.diagnose.report import _history
     from agentic_configuration_search.loop.runner import (_token_budget, _trailing_empty,
-                                                          _trailing_stagnant)
+                                                          _trailing_stagnant,
+                                                          diagnosis_changes)
     from agentic_configuration_search.planner.axes import DatasetFacts, effective_disabled
     from agentic_configuration_search.planner.axis_status import axis_status
     from agentic_configuration_search.planner.llm import LLMPlanner
@@ -170,7 +172,8 @@ def main(argv=None) -> int:
                     tiling_tp_min=cfg.search.tiling_tp_min, retire_after=retire,
                     token_budget=_token_budget(cfg, llm.max_model_len()), budget=budget,
                     prescreen=prescreen, min_delta=cfg.gate.min_delta,
-                    margin=cfg.gate.margin)
+                    margin=cfg.gate.margin,
+                    changes=diagnosis_changes(run_dir, past))
                 prop = planner.propose(past, diag)
                 art = _load(Path(tmp) / "proposal.json") or {}
             prompt = (art.get("prompt") or [{}])[-1].get("content", "")
