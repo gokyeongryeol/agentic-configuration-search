@@ -236,7 +236,7 @@ class Loop:
     def _summary(self, champion: dict) -> dict:
         """The champion summary of a history row (_champion_summary) — with this
         run's classes, β and objective."""
-        return _champion_summary(champion, [c.name for c in self.ds.ontology.classes],
+        return _champion_summary(champion, class_labels(self.ds.ontology),
                                  self.cfg.beta, self.cfg.objective)
 
     def _save_champion(self, champion: dict) -> None:
@@ -2053,6 +2053,14 @@ def setting_forwards(setting: dict) -> int:
     return total or 1
 
 
+def class_labels(ontology) -> list[str]:
+    """One label per class, in ontology order — the class name, or `name#id` when
+    several classes share the name (duplicate classes are told apart by id)."""
+    names = [c.name for c in ontology.classes]
+    return [c.name if names.count(c.name) == 1 else f"{c.name}#{c.id}"
+            for c in ontology.classes]
+
+
 def _champion_summary(champion: dict, class_names: list[str] | None = None,
                       beta: float = 1.0, objective: str = "micro") -> dict:
     """The champion summary in a history row — with its serving cost
@@ -2060,7 +2068,8 @@ def _champion_summary(champion: dict, class_names: list[str] | None = None,
 
     The fit_dev decision metric (`fit_dev_objective_f`) is what the planner measures
     a tiling candidate's gain against (planner.llm _compact_history). Given
-    class_names (ontology order — the class order of fit_dev_counts), per-class fit_dev
+    class_names (ontology order — the class order of fit_dev_counts; unique labels,
+    class_labels), per-class fit_dev
     F(β) is kept too (`fit_dev_class_f` — the macro planner sees which classes pull
     the mean down)."""
     out = {"axes": champion["axes"], "round": champion["round"],

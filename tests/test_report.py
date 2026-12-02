@@ -324,3 +324,11 @@ def test_scripts_refuse_a_config_on_another_metric(finished_run, tmp_path):
     check_run_scoring(other, "micro", 1.0)
     with pytest.raises(ValueError):
         check_run_scoring(other, "macro", 1.0)
+    # a run that recorded macro / β 2 accepts its own scoring and refuses the defaults
+    for key, value, own in (("objective", "macro", ("macro", 1.0)), ("beta", 2.0, ("micro", 2.0))):
+        for r in rows:
+            r["champion"].update({"objective": "micro", "beta": 1.0, key: value})
+        hist.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        check_run_scoring(other, *own)
+        with pytest.raises(ValueError):
+            check_run_scoring(other, "micro", 1.0)
