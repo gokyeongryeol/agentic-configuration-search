@@ -530,3 +530,18 @@ def test_shortfall_does_not_depend_on_holdout_thresholds(big_root, tmp_path,  # 
     assert va[0][3]["shortfall"] is True                    # the exception actually triggers
     assert va[1][1] != "tiling_blocked"                     # g+1 opened
     assert va == vb
+
+
+def test_size_profile_counts_small_misses_of_a_class_turned_off():
+    """Small misses of a class turned off at the screen thresholds count as missed_small
+    size material — when size is why the class was turned off, the tiling evidence stays."""
+    from tests.test_diagnose import IOU, ONTO
+    from agentic_configuration_search.core.metrics import OFF_THRESHOLD
+    from agentic_configuration_search.diagnose.errors import size_profile
+
+    cid = ONTO.classes[0].id
+    rec = {"file": "a.png", "width": 100, "height": 100,
+           "detections": [{"box": [0, 0, 2, 2], "score": 0.3, "category_id": cid}],
+           "gts": [{"box": [0, 0, 2, 2], "category_id": cid}]}
+    prof = size_profile([rec], {cid: OFF_THRESHOLD}, ONTO, iou_thr=IOU)
+    assert prof["missed_small"] == {ONTO.classes[0].name: [0.02]}

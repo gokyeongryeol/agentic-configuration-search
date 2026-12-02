@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 
 from ..config import GateCfg
-from ..core.metrics import FP_KINDS
+from ..core.metrics import FP_KINDS, small_miss
 from ..diagnose.sample import pick_detail
 from . import deterministic
 from .axes import PLAN_DIFFERS_MAX, DatasetFacts, axis_values, sanitize_candidates
@@ -340,7 +340,7 @@ def _small_block(diagnosis: dict, overlap: float, *, tp_quantile: float = 0.1,
 
     fn = (diagnosis.get("train") or {}).get("fn") or []
     sizes = sorted(float(e["size_ratio"]) * INPUT_SIDE for e in fn
-                   if isinstance(e, dict) and e.get("kind") == "missed_small"
+                   if isinstance(e, dict) and small_miss(e)
                    and e.get("size_ratio") is not None)
     if not sizes:
         return ""
@@ -1030,7 +1030,10 @@ ERROR_KINDS = (
     "box misses the object; duplicate = an extra box on an already-detected object; "
     "tiling_artifact = a false detection from the tiled passes only; missed = a "
     "ground-truth object not detected at all; missed_small = a small object not "
-    "detected; below_threshold = detected, but scored below the class threshold.")
+    "detected; below_threshold = detected, but scored below the class threshold; "
+    "class_off = an object of a class the threshold rule turned off (leaving the class "
+    "out scored best on micro F); the fix is better detection of that class, not a "
+    "lower threshold.")
 
 # explanations carried only when a history row has that field — next to the data, only what is needed
 GLOSSARY = (

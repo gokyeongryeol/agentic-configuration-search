@@ -115,6 +115,9 @@ CAUSE = {
     "below_threshold": ("Objects seen but dropped for low confidence",
                         "The object was found, but its confidence was below the cutoff, so it "
                         "was left out.", "method"),
+    "class_off": ("Objects of a kind left out of the results",
+                  "Leaving this kind out scored best overall on the photos its cutoffs were "
+                  "set on, so it is left out of the results.", "data"),
     "background": ("Background taken for an object",
                    "Something was found where there is no object.", "data"),
     "class_confusion": ("Taken for another kind",
@@ -127,7 +130,10 @@ CAUSE = {
                         "A wrong result from an object cut in two when the photo was split "
                         "into pieces.", "method"),
 }
-FN_KINDS = ("missed", "missed_small", "below_threshold")
+FN_KINDS = ("missed", "missed_small", "below_threshold", "class_off")
+# misses more photos can reduce — the FN causes whose CAUSE direction is data (the
+# per-kind lines and the collection conditions count the same set)
+DATA_FN_KINDS = ("missed", "missed_small", "class_off")
 # direction — a possibility read from the error type, not a tested cause (a noun phrase)
 DIRECTION = {"data": "an error more photos are likely to reduce",
              "method": "an error that looks like it needs a decision-rule change",
@@ -902,7 +908,7 @@ def _class_wishes(name: str, facets: dict | None, notes: list[dict],
     gt = (facets or {}).get("gt") or 0
     ks = (facets or {}).get("kind_size") or {}
     data_by_size = Counter()
-    for k in ("missed", "missed_small"):
+    for k in DATA_FN_KINDS:
         data_by_size.update(ks.get(k) or {})
     n_data = sum(data_by_size.values())
     if gt and n_data:
@@ -936,7 +942,7 @@ def _class_wishes(name: str, facets: dict | None, notes: list[dict],
                 wish.append("objects that look long and thin (lying down or at a slant)")
     terms = Counter()
     for n in notes:
-        if n.get("category") == name and n.get("kind") in ("missed", "missed_small"):
+        if n.get("category") == name and n.get("kind") in DATA_FN_KINDS:
             terms.update(_note_terms(str(n.get("note", ""))))
     if terms:
         order = list(dict.fromkeys(CONDITION_PLAIN.values()))     # ties in table order
@@ -991,7 +997,7 @@ def _section_collect(fd: dict, facts: dict | None) -> list[str]:
         gt, n_fn = s.get("gt", 0), sum(fn.values())
         if not n_fn:
             continue
-        data_fn = fn.get("missed", 0) + fn.get("missed_small", 0)
+        data_fn = sum(fn.get(k, 0) for k in DATA_FN_KINDS)
         out.append(f"**{name}** — {n_fn:,} of {gt:,} missed in the test photos "
                    f"({_pct(n_fn, gt)}).")
         out.append(f"- Share more photos are likely to reduce: {data_fn:,} "
@@ -999,6 +1005,10 @@ def _section_collect(fd: dict, facts: dict | None) -> list[str]:
         wish = _class_wishes(name, res_h.get(name), fd.get("notes") or [], ranges)
         if wish and data_fn:
             out.append("- More photos like these would help: " + "; ".join(wish))
+        if fn.get("class_off"):
+            out.append(f"- This kind is left out of the results; {fn['class_off']:,} of the "
+                       "misses come from that. Improving how it is detected comes before "
+                       "lowering the cutoff to bring it back.")
         below = fn.get("below_threshold", 0)
         if below > data_fn:
             share_b = "most" if below / n_fn >= 0.75 else "more than half" \

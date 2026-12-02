@@ -198,6 +198,10 @@ def test_small_block_reports_missed_small_input_px_and_grid_magnification():
     assert "grid 3: 2x -> median 38 px, cost 10 passes" in text
     assert _small_block({"train": {"fn": fn[-1:]}}, overlap=0.5) == ""
     assert _small_block({}, overlap=0.5) == ""
+    # small misses of a class turned off (class_off) join the same size distribution
+    off = [{"kind": "class_off", "small": True, "size_ratio": 0.02},
+           {"kind": "class_off", "small": False, "size_ratio": 0.5}]
+    assert "2 objects" in _small_block({"train": {"fn": fn[:1] + off}}, overlap=0.5)
 
 
 # --- T2: subset prescreen for tiling grid ≥ min_grid (2 by default — every grid) ---

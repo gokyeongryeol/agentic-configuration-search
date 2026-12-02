@@ -451,10 +451,18 @@ planner's input for the same round.
 
 ## Diagnosis and planner
 
-- Every round classifies train and holdout errors into eight causes (missed,
-  missed_small, below_threshold, class_confusion, localization, background,
-  duplicate, tiling_artifact — the keys of `planner.deterministic.REMEDY`);
-  this is the planner's only input. Holdout is exposed as aggregates only.
+- Every round classifies train and holdout errors into nine causes (missed,
+  missed_small, below_threshold, class_off, class_confusion, localization,
+  background, duplicate, tiling_artifact — the keys of
+  `planner.deterministic.REMEDY`); this is the planner's only input. Holdout is
+  exposed as aggregates only.
+- **class_off** is every GT of a class whose τ is `OFF_THRESHOLD` (turned off by
+  the τ_c rule). It is not below_threshold even with a detection under the
+  threshold: lowering the threshold does not bring it back, better detection of
+  the class does. Its remedies chain the below_threshold, missed and
+  missed_small ones in that order. A small one carries `small` and counts with
+  missed_small in the tiling evidence (the planner's size distribution, the
+  near-miss exception's `size_profile` — `core.metrics.small_miss`).
 - Candidate axes are read as an increment over the current champion. The LLM
   planner and human candidates list only the axes they change; omitted axes
   keep the champion's value (turning one off takes its off value — `"none"` for
@@ -772,8 +780,9 @@ glossary appendix at the end. Its material
   numbered only for photos actually drawn. A photo that cannot be opened drops
   only that photo.
 - The data suggestions split the remaining errors into "more photos are likely
-  to reduce" (not seen, too small to see, background taken for an object, taken
-  for another kind), "a decision-rule problem" (low confidence, duplicates, tile
+  to reduce" (not seen, too small to see, a kind left out of the results,
+  background taken for an object, taken for another kind — the misses among them
+  are `story.DATA_FN_KINDS`; a kind left out also gets its own line), "a decision-rule problem" (low confidence, duplicates, tile
   fragments) and "check found areas and label rules" (area off target). If the
   first is under 30% of the remaining errors, the decision rule and label rules
   come first. The number of photos needed is not stated — no learning curve is

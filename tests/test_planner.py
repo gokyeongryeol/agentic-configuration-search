@@ -1335,3 +1335,13 @@ def test_prompts_point_at_axes_not_retried_under_this_champion():
     assert "stop=true" not in PROMPT and "stop=true" not in REASK
     assert "{not_retried}" in PROMPT and "{not_retried}" in REASK
     assert NOT_RETRIED == "not retried under this champion"
+
+
+def test_class_off_remedies_end_with_tiling():
+    """A class turned off: score (below_threshold) and detection (missed) remedies, then size (tiling)."""
+    from agentic_configuration_search.planner.axes import TILING_GRIDS
+    from agentic_configuration_search.planner.deterministic import REMEDY
+    rx = REMEDY["class_off"]
+    assert rx[0] == ("rescorer", True)
+    assert rx[-len(TILING_GRIDS):] == tuple(("tiling", g) for g in TILING_GRIDS)
+    assert len(rx) == len(set(rx))

@@ -99,5 +99,4 @@ def size_profile(floor_records: list[dict], thresholds: dict[int, float], ontolo
         return {k: sorted(v) for k, v in sorted(out.items())}
     return {"thresholds": "fit_dev",
             "tp": _by_class(raw["tp"]),
-            "missed_small": _by_class(r for r in raw["fn"]
-                                      if r["kind"] == "missed_small")}
+            "missed_small": _by_class(r for r in raw["fn"] if metrics.small_miss(r))}

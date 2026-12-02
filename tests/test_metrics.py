@@ -343,3 +343,31 @@ def test_micro_refinement_ignores_threshold_classes_outside_the_micro_set():
            "gts": [{"box": [0, 0, 10, 10], "category_id": 1}]}
     out = metrics.refine_micro_thresholds([rec], {1: 0.5, 9: 0.3}, [1], iou_thr=0.5)
     assert out[9] == 0.3 and out[1] <= 0.9
+
+
+def test_misses_of_a_class_turned_off_are_class_off():
+    """Misses of a class with τ > 1 (turned off by the micro F refinement) are
+    class_off — not below_threshold (recoverable by lowering τ), even with a
+    detection under the threshold."""
+    gt = {"box": [0, 0, 10, 10], "category_id": 1}
+    rec = {"width": 100, "height": 100, "detections": [], "gts": [gt]}
+    floor = [{"detections": [{"box": [0, 0, 10, 10], "score": 0.4, "category_id": 1}]}]
+    off = metrics.classify_errors([rec], {1: metrics.OFF_THRESHOLD}, iou_thr=0.5,
+                                  floor_detections=floor)
+    assert [r["kind"] for r in off["fn"]] == ["class_off"]
+    assert off["fn_summary"]["class_off"] == 1 and off["fn_summary"]["below_threshold"] == 0
+    on = metrics.classify_errors([rec], {1: 0.5}, iou_thr=0.5, floor_detections=floor)
+    assert [r["kind"] for r in on["fn"]] == ["below_threshold"]
+
+
+def test_class_off_misses_carry_whether_the_object_is_small():
+    """class_off misses keep whether the object is small — the tiling evidence counts them."""
+    tiny = {"box": [0, 0, 2, 2], "category_id": 1}
+    big = {"box": [0, 0, 50, 50], "category_id": 1}
+    rec = {"width": 100, "height": 100, "detections": [], "gts": [tiny, big]}
+    out = metrics.classify_errors([rec], {1: metrics.OFF_THRESHOLD}, iou_thr=0.5)
+    assert [(r["kind"], r["small"]) for r in out["fn"]] == [("class_off", True),
+                                                          ("class_off", False)]
+    assert metrics.small_miss(out["fn"][0]) and not metrics.small_miss(out["fn"][1])
+    assert metrics.small_miss({"kind": "missed_small"})
+    assert not metrics.small_miss({"kind": "below_threshold"})

@@ -55,6 +55,12 @@ REMEDY: dict[str, tuple] = {
     "duplicate": (),          # handled by gateway's per-class folding — no proposal
     "tiling_artifact": (),    # tiling merge params are not an axis — left to human-injected candidates
 }
+# class_off = misses of a class the micro F threshold rule turned off. Its GT mixes
+# objects with a below-threshold candidate (a score to fix), with no candidate at
+# all (detection to fix) and too small to catch (size to fix) — the three remedies
+# are chained in that order
+REMEDY["class_off"] = tuple(dict.fromkeys(REMEDY["below_threshold"] + REMEDY["missed"]
+                                          + REMEDY["missed_small"]))
 
 
 def _error_ranking(diagnosis: dict) -> list[str]:
