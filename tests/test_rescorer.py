@@ -19,14 +19,15 @@ class _Ont:
         self.classes = [SimpleNamespace(id=i, name=n) for i, n in pairs]
 
 
-def _sep(n=300, dim=16, seed=0):
-    """Data whose only signal is in the embedding — also checks that the discriminator actually uses emb."""
+def _sep(n=300, dim=16, seed=0, shift=2.0):
+    """Data whose only signal is in the embedding — also checks that the discriminator actually uses emb.
+    The larger `shift`, the farther apart the two classes (the default 2.0 separates them completely)."""
     rng = np.random.default_rng(seed)
     y = np.array([0.0] * (n // 2) + [1.0] * (n // 2))
     hand = rng.normal(0, 1, size=(n, 4))
     hand[:, 0] = rng.uniform(0.05, 0.95, size=n)          # score column
     E = rng.normal(0, 0.5, size=(n, dim))
-    E[:, 0] += np.where(y > 0, 2.0, -2.0)
+    E[:, 0] += np.where(y > 0, shift, -shift)
     return hand, E, y
 
 
@@ -160,8 +161,13 @@ def test_oof_phat_separates_and_is_out_of_fold():
 
 
 def test_ensemble_members_are_distinct_and_averaged():
-    """There really are multiple members, and the ensemble P̂ differs from a single model."""
-    hand, E, y = _sep()
+    """There really are multiple members, and the ensemble P̂ differs from a single model.
+
+    Uses data whose classes overlap. On completely separated data, from scikit-learn 1.9 on
+    each member's calibrated P̂ saturates to 0/1, so a single model and the ensemble predict the
+    same values — checking that the ensemble average is really used needs data on which the
+    members still differ."""
+    hand, E, y = _sep(shift=0.5)
     one = fit_discriminator(FEATS, hand, E, y, members=1)
     five = fit_discriminator(FEATS, hand, E, y, members=5)
     assert one.members == 1 and five.members == 5
