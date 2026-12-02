@@ -62,9 +62,10 @@ def test_llm_prompt_omits_disabled_axes(tmp_path):
     planner = LLMPlanner(chat=chat, artifact_dir=tmp_path,
                          disabled_axes=DISABLED)
     prop = planner.propose([], _diag({"missed": 1}))
-    assert "- tune:" not in seen["prompt"]
-    assert "- crop_classifier:" not in seen["prompt"]
-    assert "never turn these on" in seen["prompt"] and "tune" in seen["prompt"]
+    lines = seen["prompt"].splitlines()
+    assert not any(l.startswith(("tune | ", "crop_classifier | ")) for l in lines)   # no board row
+    disabled = next(l for l in lines if "never turn these on" in l)
+    assert disabled.rstrip().endswith("tune, crop_classifier")
     # LLM candidates that turn on a disabled axis are dropped by sanitize
     assert [c["id"] for c in prop["candidates"]] == ["y"]
 

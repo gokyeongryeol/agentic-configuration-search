@@ -168,13 +168,16 @@ def carryover(history: list[dict], disabled_axes=(), disabled_values=None, *,
     return out
 
 
-# drops that say nothing about tune itself — the request came in a combination the
-# loop cannot measure (with a newly enabled crop_classifier, turning the champion's
-# classifier off, an invalid or duplicate setting) or past the candidate cap. Such a
-# request does not count as "asked" for tune_first. Other outcomes (measured, gate,
-# tripwire, error, missing wiring) do, so the rule is not re-added every round
-_TUNE_FIRST_IGNORED = {"compound_server_state", "detector_state_off", "invalid_axes",
-                       "duplicate_axes", "max_candidates"}
+# outcomes of a row that reached tune wiring without an arm record — the tune
+# tripwire, a run without the wiring, an error. With the arm record (row["tune"],
+# loop.runner) they are what counts as "asked" for tune_first. A request dropped
+# before wiring (filters, an unmeasurable combination, the candidate cap, another
+# axis's empty material) says nothing about tune and does not count
+_TUNE_REACHED = {"tune_gate", "tune_deps", "error"}
+
+
+def _reached_tune(row: dict) -> bool:
+    return "tune" in row or row.get("skipped") in _TUNE_REACHED
 
 
 def _measures_tune(axes: dict, champ: dict) -> bool:
@@ -199,11 +202,12 @@ def tune_first(history: list[dict], candidates: list[dict], *,
     unused or dropped once tune lands. So it is measured at the first chance
     even when the planner does not propose it — adoption is still the gate's.
 
-    candidates are this round's other candidates — if one of them would be
-    measured as a tune arm, nothing is added. If any candidate in history asked
-    for tune, it is not added again — whatever its outcome, except drops that say
-    nothing about tune itself (_TUNE_FIRST_IGNORED: an unmeasurable combination
-    or the candidate cap). Blocked cases (a disabled axis, too little
+    candidates are this round's other candidates, after the shared filter — if
+    one of them would be measured as a tune arm, nothing is added. If a candidate
+    in history asked for tune and reached tune wiring (_reached_tune — measured,
+    tripwire, no wiring, error), it is not added again; a request dropped before
+    that (filters, an unmeasurable combination, the candidate cap, another axis's
+    empty material) does not count. Blocked cases (a disabled axis, too little
     data to train — facts, a champion that already has tune) give [] too. A pure
     function of history, so resume yields the same candidate."""
     if "tune" in disabled_axes:
@@ -214,9 +218,8 @@ def tune_first(history: list[dict], candidates: list[dict], *,
         return []
     for e in history:
         for c in e.get("candidates", []):
-            if c.get("skipped") in _TUNE_FIRST_IGNORED:
-                continue
-            if (c.get("requested_axes") or c.get("axes") or {}).get("tune"):
+            if ((c.get("requested_axes") or c.get("axes") or {}).get("tune")
+                    and _reached_tune(c)):
                 return []
     if any(_measures_tune(merge_onto(champ, c.get("axes") or {}), champ)
            for c in candidates):
