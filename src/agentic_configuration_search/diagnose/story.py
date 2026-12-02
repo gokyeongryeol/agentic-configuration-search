@@ -860,7 +860,8 @@ def _section_residual(fd: dict, ds, run_dir: Path, assets: Path,
             # wrong finds go by the name the program gave — not that kind's objects being wrong
             head = "Kinds missed most" if k in FN_KINDS else "Wrong name given"
             out.append(f"- {head}: " + ", ".join(f"{c} {v:,}" for c, v in top))
-        if k in ("missed", "below_threshold") and res_h:   # too-small misses are always small
+        # too-small misses are always small; a kind left out mixes sizes
+        if k in ("missed", "below_threshold", "class_off") and res_h:
             sz = Counter()
             for s in res_h.values():
                 sz.update((s.get("kind_size") or {}).get(k) or {})
@@ -895,8 +896,8 @@ def _note_terms(text: str) -> set[str]:
 def _class_wishes(name: str, facets: dict | None, notes: list[dict],
                   size_ranges: dict) -> list[str]:
     """One kind's collection conditions — buckets with unusually many misses
-    that photos can reduce (not seen, too small to see) and the condition terms
-    of the notes.
+    that photos can reduce (not seen, too small to see, a kind left out —
+    DATA_FN_KINDS) and the condition terms of the notes.
 
     Size buckets are measured from kind_size without the low-confidence misses
     (below_threshold) — counting those would turn a decision-rule problem into

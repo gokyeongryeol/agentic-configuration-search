@@ -317,13 +317,14 @@ def _kind_counts(diagnosis: dict) -> dict[str, int]:
 
 def _small_block(diagnosis: dict, overlap: float, *, tp_quantile: float = 0.1,
                  tp_min: int = 20, grids_open=None) -> str:
-    """Input-px quantiles of train missed_small and the median after each grid's
+    """Input-px quantiles of train small misses (missed_small, and class_off of a
+    small object — core.metrics.small_miss) and the median after each grid's
     magnification — evidence for picking the first tiling grid. Samples are a
     coverage selection, not a distribution, so this counts the full fn list.
     Holdout shows only aggregates, so only train is used.
 
     Also carries s*, the size of small objects the champion already detects
-    (the `tp_quantile` of TP sizes of the class with the most missed_small —
+    (the `tp_quantile` of TP sizes of the class with the most small misses, classes turned off skipped —
     planner.gates.tp_floor). It only advises that the smallest grid whose
     magnified median reaches s* is the first candidate. With fewer TPs than
     `tp_min` in that class the line is left out (the same criterion as the fold
@@ -1082,10 +1083,10 @@ def _glossary(rows: list[dict]) -> str:
     return ("Fields in these rows:\n" + "\n".join(lines) + "\n") if lines else ""
 
 
-# Inserted only when train has missed_small and a grid larger than the champion's
-# can be proposed — evidence for the first tiling grid.
+# Inserted only when train has small misses (missed_small, small class_off) and a
+# grid larger than the champion's can be proposed — evidence for the first tiling grid.
 SMALL_BLOCK = """
-Missed-small sizes (train, {n} objects) — box side at the detector input
+Small-miss sizes (train missed_small + small class_off, {n} objects) — box side at the detector input
 (sqrt of box/image area x {side} px, long side resized to {side}): p25 {p25} px,
 median {p50} px, p75 {p75} px. After tiling magnification (overlap {overlap}):
 {grids}

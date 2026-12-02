@@ -15,7 +15,7 @@ whose settings fall back to no tiling. So that one case is blocked in code:
   (tiling being worse cannot be ruled out); (b) magnification shortfall: for
   the TP-size quantile s* counted at the champion's fit_dev screen thresholds,
   m·mag(g) < s* ≤ m·mag(g+1) (`tiling_shortfall.shortfall`, m = the median px
-  of the class with the most missed_small). Once g+1 reaches screen (used or
+  of the class with the most missed_small, classes turned off skipped). Once g+1 reaches screen (used or
   not) the exception is spent and the fold at g holds. A g+1 that the
   lost-value prescreen rejected after its (subset) screen reached it too — that
   screen's tiling_used stays on the row. Spending is counted from
@@ -74,14 +74,19 @@ def tp_floor(diag_train: dict | None, *, quantile: float, tp_min: int) -> dict |
 
     From the train diagnosis's `tiling_sizes` (diagnose.errors.size_profile —
     train TP and missed_small sizes counted at the champion's fit_dev screen
-    thresholds), take the class with the most missed_small (ties by name), and
+    thresholds), take the class with the most missed_small (ties by name) among
+    the classes not turned off by the τ_c rule (`off` — they have no TP, so they
+    could only hide the verdict; their small misses still reach the planner's
+    size distribution), and
     give the lower `quantile` of its TP sizes (s*) and its missed_small median
     (m) in input px. With fewer TPs than `tp_min`, available=False — s* cannot
     be trusted. None without missed_small or material. The fn list classified at
     tau_test (holdout-estimated thresholds) is not read — this value feeds the
     fold gate's exception (a screen decision)."""
     sizes = (diag_train or {}).get("tiling_sizes") or {}
-    small = {k: v for k, v in (sizes.get("missed_small") or {}).items() if v}
+    off = set(sizes.get("off") or ())
+    small = {k: v for k, v in (sizes.get("missed_small") or {}).items()
+             if v and k not in off}
     if not small:
         return None
     name = min(small, key=lambda k: (-len(small[k]), k))

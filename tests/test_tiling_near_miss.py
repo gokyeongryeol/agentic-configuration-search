@@ -545,3 +545,26 @@ def test_size_profile_counts_small_misses_of_a_class_turned_off():
            "gts": [{"box": [0, 0, 2, 2], "category_id": cid}]}
     prof = size_profile([rec], {cid: OFF_THRESHOLD}, ONTO, iou_thr=IOU)
     assert prof["missed_small"] == {ONTO.classes[0].name: [0.02]}
+
+
+def test_tp_floor_skips_a_class_turned_off():
+    """A class turned off has no TP at the screen thresholds — if it has the most
+    small misses it must not hide the s* verdict of the next class."""
+    from agentic_configuration_search.planner.gates import tp_floor
+    sizes = {"thresholds": "fit_dev", "off": ["junk"],
+             "tp": {"cat": [0.05] * 30},
+             "missed_small": {"junk": [0.01] * 50, "cat": [0.02] * 5}}
+    out = tp_floor({"tiling_sizes": sizes}, quantile=0.1, tp_min=20)
+    assert out["class"] == "cat" and out["available"] is True
+    # only the off class has small misses — no verdict
+    only = {**sizes, "missed_small": {"junk": [0.01] * 50}}
+    assert tp_floor({"tiling_sizes": only}, quantile=0.1, tp_min=20) is None
+
+
+def test_size_profile_lists_classes_turned_off():
+    from tests.test_diagnose import IOU, ONTO
+    from agentic_configuration_search.core.metrics import OFF_THRESHOLD
+    from agentic_configuration_search.diagnose.errors import size_profile
+    a, b = ONTO.classes[0], ONTO.classes[1]
+    prof = size_profile([], {a.id: OFF_THRESHOLD, b.id: 0.5}, ONTO, iou_thr=IOU)
+    assert prof["off"] == [a.name]
