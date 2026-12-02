@@ -195,7 +195,7 @@ def rescored_screen(cfg, ds, setting: dict, rescorer, dev_preds: dict) -> dict:
 
 def rescored_evaluate(cfg, client, ds, setting: dict, materials: Materials,
                       rescorer) -> dict:
-    """Holdout evaluation — estimates tau_test (legacy name; holdout thresholds) on rescored scores."""
+    """Holdout evaluation — estimates tau_test (the holdout thresholds) on rescored scores."""
     hold_preds, _ = split_preds(cfg, client, ds, setting, materials,
                                 ds.holdout, "ho")
     out = rescored_split_score(cfg, ds, setting, rescorer, hold_preds, ds.holdout)

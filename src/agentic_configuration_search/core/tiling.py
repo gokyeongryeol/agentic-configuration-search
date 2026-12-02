@@ -204,8 +204,8 @@ def merge(full_dets: list[dict], tile_dets: list[dict], mode: str = "nmm",
     # all of them at once — building a 1×1 IoU per pair took tens of seconds per
     # image at topk 300 × (1+g²) pieces. The verdict is unchanged: the first kept
     # box, in order, with the same label and IoU ≥ NMS_IOU (dedup) or touching
-    # it across a seam (union). IoU comes from _iou_matrix as before, so the
-    # values are the same.
+    # it across a seam (union). IoU comes from _iou_matrix, the same function the
+    # per-box path uses, so the values are the same.
     kept: list[dict] = []
     boxes = np.empty((len(pool), 4))
     labels: list = []

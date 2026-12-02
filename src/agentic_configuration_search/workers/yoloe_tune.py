@@ -159,7 +159,7 @@ def split_backbone_groups(optimizer, backbone_params: set[int], scale: float) ->
     """Split every param group into (non-backbone, backbone) groups, the backbone
     one at `lr × scale`. Each half keeps the group's options, its `param_group`
     tag included, so the trainer's per-tag rules (bias warmup, weight decay)
-    apply as before. The scheduler reads each group's lr as its initial lr, so
+    apply to both halves. The scheduler reads each group's lr as its initial lr, so
     the scale holds through warmup and decay. scale 1.0 leaves the optimizer as is."""
     if scale == 1.0:
         return

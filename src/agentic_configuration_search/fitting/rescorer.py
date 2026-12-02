@@ -442,7 +442,7 @@ def fit_rescorer(rs_cfg, *, train_preds: dict, train_split, dev_preds: dict,
         for r in rows_tr + rows_dev:
             r["emb"] = []
     feat_names = list(VERIFIER_FEATURES)
-    # row cap — thinned and weighted only above it (otherwise the same uniform fit as before)
+    # row cap — thinned and weighted only above it (at or below it, a uniform fit)
     n_raw = len(rows_tr)
     rows_tr, w_tr, cap_info = cap_train_rows(rows_tr, rs_cfg.max_train_rows)
     ys_tr = np.array([r["y"] for r in rows_tr], dtype=float)

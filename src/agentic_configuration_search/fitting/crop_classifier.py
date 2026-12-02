@@ -15,8 +15,7 @@ loop.adapt_round):
   background = FPs from that split's pass that pass the threshold but match no GT (label = 0)
 
 **Purity requirement**: the background-mining thresholds must be the **screen
-thresholds estimated on fit_dev** — using tau_test (a legacy name; it is
-estimated on holdout) would let the holdout pick training material and break
+thresholds estimated on fit_dev** — using tau_test (the holdout thresholds) would let the holdout pick training material and break
 material purity. The contract is that the caller (loop.adapt_round) passes the
 setting's per_class thresholds. A class the τ_c rule turned off (τ =
 metrics.OFF_THRESHOLD) passes no detection, so it yields no background crops.
