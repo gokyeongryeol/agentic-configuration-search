@@ -166,10 +166,14 @@ class TuneCfg:
     # backbone lr multiplier — the backbone is fine-tuned too, so its pretrained
     # features move less than the layers above. 1.0 = the same lr everywhere
     backbone_lr_scale: float = 0.1
-    # warmup as a fraction of the total optimizer steps. None = the trainer's default
+    # warmup as a fraction of the training length in batches (the trainer's unit).
+    # None = the trainer's default
     warmup_ratio: float | None = 0.05
     lr_scheduler: str = "cosine"     # cosine | linear (the trainer's default)
-    dataloader_workers: int = 2      # speed only — does not change the result, not in the reuse key
+    # loader workers — each seeds its own augmentation stream, so the count changes
+    # the random stream (like GPU nondeterminism), not the recipe; left out of the
+    # reuse key on purpose
+    dataloader_workers: int = 2
     device: str = "cuda:0"           # keep off the shared vLLM planner GPU (planner.launch.gpu)
 
 
@@ -357,8 +361,9 @@ class Config:
     # With "" the prompt has no such block. The prompt is English, so write it in
     # English (the planner logs a warning on non-English text).
     dataset_notes: str = ""
-    # Seed for run stochasticity — used by material-mining sampling, tune and
-    # crop-classifier training, and gate bootstrap resampling. Separate from the
+    # Seed for run stochasticity — used by material-mining sampling, tune
+    # training and gate bootstrap resampling (the crop classifier worker keeps its
+    # own fixed seed). Separate from the
     # split seed (split.seed), so search variance can be measured by varying only
     # this with the fit_train/fit_dev boundary fixed.
     run_seed: int = 0
