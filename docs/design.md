@@ -702,10 +702,13 @@ runs/<dataset>/run/
   (the violated rule of an invalid candidate),
   `lost_values`, `plan`, `delta_reused` / `classifier_reused` (origin of a
   reused tune or classifier training), `tune` (the tune arm's decision, on its
-  screened or skipped row — `search.tune_first` reads it to tell a request that
-  reached tune wiring) and `classifier_lambda` (the arm's best λ,
+  screened row, also when that row is later skipped as fit_dev_lost /
+  fit_dev_identical; the separately recorded tune_gate, tune_deps and error rows do
+  not carry it — `search.tune_first` reads either to tell a request that reached
+  tune wiring) and `classifier_lambda` (the arm's best λ,
   or the λ an ordinary candidate re-chose, with `classifier_lambda_grid`),
-  `source` (carryover, human or rule — the tune_first candidate), `remedy` (deterministic candidates),
+  `source` (carryover, human, fallback — the deterministic fallback of a failed
+  LLM round — or rule — the tune_first candidate), `remedy` (deterministic candidates),
   `prescreen` (the subset verdict) and `tiling_f` (tiling candidates' fit_dev
   comparison); the round's champion summary carries `classifier_lambda`; round rows carry
   `pass_cache`, and decisions `reasks`/`free_reasks`. `plan` is the LLM
