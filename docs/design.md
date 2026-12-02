@@ -357,8 +357,11 @@ planner's input for the same round.
   through the same filters as planner and human candidates, whichever planner
   is used.
 - **tune first (`search.tune_first`, on by default).** If no candidate in the
-  run has asked for tune yet (whatever its outcome — the requested axes count),
-  and none of this round's candidates turns it on, the loop adds one tune
+  run has asked for tune yet (whatever its outcome — the requested axes count —
+  except drops that say nothing about tune itself: an unmeasurable combination
+  such as tune with a newly enabled crop_classifier, an invalid or duplicate
+  setting, or the candidate cap), and none of this round's candidates would be
+  measured as a tune arm, the loop adds one tune
   candidate on top of the champion (`r<round>_tune_first`, `source: rule`,
   `planner.deterministic.tune_first`), whichever planner is used. Training the
   detector is the axis most likely to change the result, while planners tend to

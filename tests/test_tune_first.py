@@ -70,3 +70,24 @@ def test_loop_adds_the_rule_candidate_when_the_planner_skips_tune(big_root, tmp_
     assert cands["r1_tune_first"]["axes"]["tune"] is True
     off = _run(big_root, tmp_path / "off", monkeypatch, tune_first=False)
     assert not any(c.get("source") == "rule" for c in off.values())
+
+
+def test_an_unmeasurable_tune_request_does_not_count_as_asked():
+    """A tune request dropped for the combination it came in (tune with a newly
+    enabled crop_classifier) says nothing about tune — it must not shut the rule
+    off, in the same round or later."""
+    both = validate_axes({"tune": True, "crop_classifier": True})
+    assert tune_first(_hist(), [{"id": "x", "axes": both}], facts=FACTS) != []
+    dropped = {"id": "x", "axes": both, "skipped": "compound_server_state"}
+    assert tune_first(_hist(dropped), [], facts=FACTS) != []
+    # a request that was wired but failed its gate does count
+    gated = {"id": "y", "axes": validate_axes({"tune": True}), "skipped": "tune_gate"}
+    assert tune_first(_hist(gated), [], facts=FACTS) == []
+
+
+def test_turning_the_champions_classifier_off_is_not_a_tune_measurement():
+    champ = {"crop_classifier": True}
+    off = validate_axes({"tune": True})              # drops the champion's classifier
+    assert tune_first(_hist(champ=champ), [{"id": "x", "axes": off}], facts=FACTS) != []
+    keep = validate_axes({"tune": True, "crop_classifier": True})
+    assert tune_first(_hist(champ=champ), [{"id": "x", "axes": keep}], facts=FACTS) == []
