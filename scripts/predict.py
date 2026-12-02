@@ -35,7 +35,8 @@ for _t in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
 
 def load_run_dataset(cfg):
     """The dataset split the way the run split it (split.seed, split.fit_train_ratio)
-    — fit_train/fit_dev must be the run's for --split fit_dev and the rescorer."""
+    — fit_train/fit_dev must be the run's for --split fit_dev (the rescorer reads
+    only all of train, which the split does not change)."""
     from agentic_configuration_search.core.data import load_dataset
     return load_dataset(Path(cfg.dataset).resolve(), seed=cfg.split.seed,
                         fit_train_ratio=cfg.split.fit_train_ratio)
