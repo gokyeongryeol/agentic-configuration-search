@@ -195,7 +195,7 @@ def _measures_tune(axes: dict, champ: dict) -> bool:
 def tune_first(history: list[dict], candidates: list[dict], *,
                facts: DatasetFacts | None = None, disabled_axes=(),
                disabled_values=None) -> list[dict]:
-    """One tune candidate if nobody has asked for tune yet — otherwise [].
+    """One tune candidate if no tune request has reached tune wiring yet — otherwise [].
 
     Training the detector on the dataset is the axis most likely to change the
     result, yet planners tend to try the cheap inference axes first and reach it
@@ -232,7 +232,7 @@ def tune_first(history: list[dict], candidates: list[dict], *,
     if uses_disabled_axes(axes, disabled_axes, disabled_values, base=champ):
         return []
     return [{"id": "tune_first", "axes": axes, "source": "rule",
-             "rationale": "nobody has asked for tune yet — measured at the first chance "
+             "rationale": "no tune request has been measured yet — measured at the first chance "
                           "(search.tune_first)"}]
 
 
