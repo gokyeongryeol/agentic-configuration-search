@@ -1,7 +1,8 @@
 # agentic-configuration-search
 
-An agentic loop that searches the inference settings of YOLOE (ultralytics'
-open-vocabulary detector) for each dataset. A planner reads the FP/FN diagnosis
+An agentic loop that searches the settings of YOLOE (ultralytics'
+open-vocabulary detector) for each dataset — inference axes (prompts, negatives,
+tiling) and trained axes (rescorer, detector fine-tune, crop classifier). A planner reads the FP/FN diagnosis
 and proposes candidates; only a candidate that passes the holdout gate becomes
 the champion.
 License: AGPL-3.0 (ultralytics is imported in-process — research baseline
