@@ -127,7 +127,7 @@ search:                                   # value space of the screen (fit_dev) 
   disabled_axes: []                       # axes the planner may not turn on in this run (e.g. [tune, tiling]) — a champion's own value is kept
   disabled_values: {}                     # forbid only specific values of an axis — {axis: [value, ...]}
   axis_retire_after: 2                    # LLM planner: turn an axis off after this many rounds in a row without effect (reopened once when the champion changes; null = record only)
-  tune_first: true                        # if no candidate in the run has asked for tune yet, the loop adds one tune candidate (any planner)
+  tune_first: true                        # if no tune request in the run has reached tune wiring yet, the loop adds one tune candidate (any planner)
 
 rescorer:                                 # discriminator on fit_train + α grid on fit_dev
   min_samples: 64                         # discriminator fit tripwire — below this P̂ degenerates to a constant

@@ -13,8 +13,9 @@ Metrics (per round and variant):
   invalid   response rows dropped for wrong axes or values (invalid_axes)
   hit       whether it proposed a candidate with the same increment (over the
             round's starting champion, by request) as the one actually adopted
-            that round — a round won by a carried candidate or the tune_first rule
-            candidate (source rule) cannot hit by design
+            that round — a round won by a carried candidate cannot hit by design; a
+            round won by the tune_first rule candidate (source rule) was not the
+            planner's proposal and hits only if the replay happens to propose tune
   prompt    first-prompt length (characters)
 
 before's off_hit is "candidates it would have saved knowing OFF", after's off_hit
