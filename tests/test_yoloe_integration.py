@@ -80,7 +80,7 @@ def test_build_hooks_wires_yoloe_client(tmp_path):
     hooks = build_hooks(cfg, tmp_path, tmp_path / "out")
     client = hooks["client"]
     assert isinstance(client, YoloeClient)
-    # in-process state-control wiring — arm material for the tune (tail) and crop_classifier axes
+    # in-process state-control wiring — arm material for the tune and crop_classifier axes
     deps = hooks["detector_hooks"]
     assert deps["weights_ctl"] == client.set_weights
     assert deps["adapt_ctl"] == client.set_adapt_root
