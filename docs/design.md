@@ -120,8 +120,8 @@ There is no option to turn this off.
   `scripts/predict.py`'s predictions.
 - Ids and slugs stay the same, so GT joins and artifact paths do not change.
 - If normalization maps two different names to the same one, loading fails: the
-  response `text` could no longer tell them apart. Classes that already shared a
-  name keep the old behavior and are told apart by id.
+  response `text` could no longer tell them apart. Classes whose original names
+  are already identical (duplicate classes) are allowed and are told apart by id.
 - A guard in `tests/test_class_names.py` runs the loop on class names with
   capitals and special characters and checks that no unnormalized name reaches
   the detector's prompts.

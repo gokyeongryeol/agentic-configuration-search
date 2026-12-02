@@ -83,9 +83,9 @@ class Ontology:
         for c in sorted(classes, key=lambda c: c.id):
             raw = c.raw_name or c.name
             name = prompt_name(c.name)
-            # normalization merging **different** original names is an error. Names
-            # that were already the same (duplicate classes) keep the behavior they had
-            # before normalization — consumers tell them apart by id
+            # normalization merging **different** original names is an error. Identical
+            # original names (duplicate classes) are allowed — consumers tell them
+            # apart by id
             if name in seen and seen[name] != raw:
                 raise ValueError(f"class name normalization collision: {seen[name]!r} and {raw!r} "
                                  f"both become {name!r} — fix the dataset's class names")
