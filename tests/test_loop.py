@@ -1306,7 +1306,7 @@ def test_planner_cannot_stop_the_run(big_root, tmp_path, monkeypatch):
     cfg = config_from_dict({"dataset": str(big_root), "planner": {"kind": "llm"},
                             "saturation": {"rounds": 9, "empty_rounds": 2}})
 
-    def quitter(messages, **kw):         # "let's stop" with no candidates every time (old format)
+    def quitter(messages, **kw):         # a reply carrying stop (not in the reply schema) and no candidates, every time
         return {"candidates": [], "stop": True}
 
     result = run_rounds(big_root, out_dir=tmp_path / "run", cfg=cfg,

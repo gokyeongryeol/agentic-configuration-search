@@ -227,8 +227,8 @@ def test_worker_saves_only_trainable_params(tmp_path):
 
 def test_loader_round_trips_trainable_checkpoint(tmp_path):
     """A trainable checkpoint put onto a freshly rebuilt model gives the trained
-    model's outputs exactly; a missing key is refused; an old full checkpoint
-    still loads strictly."""
+    model's outputs exactly; a missing key is refused; a checkpoint without the
+    trainable marker (a full state dict) loads strictly."""
     import torch
     from agentic_configuration_search.clients.yoloe import _load_classifier_state
     from agentic_configuration_search.workers import adapt as worker

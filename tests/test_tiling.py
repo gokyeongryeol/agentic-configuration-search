@@ -168,13 +168,13 @@ def test_grid_zoom_and_overlap_hold_per_axis():
 
 
 def test_default_grids_match_old_640_slices():
-    """The default grids (grid 2 and 3, overlap 0.5) give 416 / 320 px slices at 640px:
+    """The default grids (grid 2 and 3, overlap 0.5) give ≈427 / 320 px slices at 640px:
     tile count 4 / 9 and zoom 1.5x / 2.0x."""
     t2, _ = tiling.tile_plan(640, 640, {"grid": 2, "overlap": 0.5})
     t3, _ = tiling.tile_plan(640, 640, {"grid": 3, "overlap": 0.5})
     assert len(t2) == 4 and len(t3) == 9
     assert t3[0] == (0, 0, 320, 320)
-    assert abs((t2[0][2] - t2[0][0]) - 416) <= 16
+    assert t2[0] == (0, 0, 427, 427)
 
 
 def test_yoloe_grid_matches_old_384_slice():
