@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentic-configuration-search"
 version = "0.1.0"
-description = "Loop that searches YOLOE detector inference settings on train and confirms them on holdout micro F(β) until saturation"
+description = "Loop that searches YOLOE detector inference settings on train and confirms them on the holdout decision metric F(β) (micro|macro) until saturation"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "AGPL-3.0" }   # follows the runtime dependency ultralytics (AGPL-3.0)
