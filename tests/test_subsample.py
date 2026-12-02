@@ -1,10 +1,12 @@
 """fit_train subset — an image cap on the training material (tune, rescorer, crop classifier).
 
-The larger fit_train is, the longer all three trainings take. When fit_train is
+The rescorer and the crop classifier (at its default length) take longer as
+fit_train grows; tune runs a fixed number of optimizer steps, so the subset changes
+which images it sees. When fit_train is
 larger than `subsample.max_images`, the DINOv3 embeddings of GT objects are
 clustered per class with k-center, and images holding the most not-yet-covered
 centers are picked first (greedy set cover). Contract:
-- at or under the cap, or 0 (off), nothing changes
+- at or under the cap, or null (off), nothing changes
 - at least one image per class (rarer classes first), then not-yet-covered
   appearances (centers) first — a large cluster cannot take every slot the way
   it does in a random sample
