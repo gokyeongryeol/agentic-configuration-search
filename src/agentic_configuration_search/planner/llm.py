@@ -1009,7 +1009,7 @@ its own training data and look better than they are; trust held_out there.
 TILING_RULE = """- "tiling" is a grid g: every image is also cut into g x g tiles and each tile
   is detected at magnification (g-1)(1-overlap)+1 ({mag2}x at g=2, {mag3}x at g=3
   with overlap {overlap}). Cost: 1 + g^2 detector passes per image. Pick the
-  first grid from the missed-small sizes in the diagnosis: the grid whose
+  first grid from the small-miss sizes in the diagnosis: the grid whose
   magnification brings the typical missed object to a detectable size, no
   larger. Raise g only when the previous grid was used and helped while
   small-object misses remain; a grid the screen did not use folds that grid and
@@ -1194,7 +1194,7 @@ class LLMPlanner:
         self.margin = margin                   # gate.margin — what the lower bound must clear
         self.tiling_overlap = tiling_overlap   # search.tiling_overlap — magnification
         # search.tiling_tp_quantile and tiling_tp_min — the s* line of the
-        # missed-small block
+        # small-miss block
         self.tiling_tp_quantile = tiling_tp_quantile
         self.tiling_tp_min = tiling_tp_min
         self.artifact_dir = Path(artifact_dir)

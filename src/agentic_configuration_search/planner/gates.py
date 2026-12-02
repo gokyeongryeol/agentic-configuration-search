@@ -23,8 +23,8 @@ whose settings fall back to no tiling. So that one case is blocked in code:
   the same proposal all pass. g+2 and up stay closed, and no candidate is
   created or injected.
 
-The first grid is not blocked — the planner picks it from the missed-small
-sizes. Raising past a grid that was used and helped is only recommended by the
+The first grid is not blocked — the planner picks it from the small-miss
+sizes (missed_small and small class_off). Raising past a grid that was used and helped is only recommended by the
 prompt, not enforced.
 
 **Only evidence under the current champion counts** (start over when it
@@ -65,7 +65,7 @@ def under_champion(history: list[dict]) -> list[dict]:
 
 def _q(sizes: list[float], p: float) -> float:
     """Lower p quantile of a sorted list — the same convention as the prompt's
-    missed-small block."""
+    small-miss block."""
     return sizes[min(len(sizes) - 1, int(p * len(sizes)))]
 
 
@@ -167,7 +167,7 @@ class TilingGate:
                 f"exception — grid {g} lost to the untiled config only within "
                 f"bootstrap noise (tiled-untiled fit_dev F upper bound "
                 f"{e['gap_ub']:+.3f} >= 0) and fell short on magnification for "
-                f"{e['class']}: missed-small median {e['missed_px']:.0f} px "
+                f"{e['class']}: small-miss median {e['missed_px']:.0f} px "
                 f"x{e['mag_g']:.2g} = {e['missed_px'] * e['mag_g']:.0f} px < "
                 f"{e['tp_px']:.0f} px (smallest objects the champion already "
                 f"detects) <= x{e['mag_next']:.2g} = "

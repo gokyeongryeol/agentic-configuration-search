@@ -43,7 +43,7 @@ def _entry(r, champ_round, cands, *, champ_axes=None, champ_fit_dev=0.5):
 # --- T1: tiling fold gate -----------------------------------------------------
 
 def test_tiling_gate_leaves_the_first_grid_to_the_planner():
-    """The first grid is not blocked — the planner picks it from the missed_small sizes."""
+    """The first grid is not blocked — the planner picks it from the small-miss sizes."""
     from agentic_configuration_search.planner.gates import tiling_gate
 
     gate = tiling_gate([_entry(0, 0, [])])
@@ -180,7 +180,7 @@ def test_prompt_states_tiling_cost_and_fold_rule():
     flat = " ".join(TILING_RULE.split())
     assert "1 + g^2" in flat and "used and helped" in flat
     assert "folds that grid and larger ones" in flat
-    assert "first grid from the missed-small sizes" in flat
+    assert "first grid from the small-miss sizes" in flat
     assert any("tiling_blocked" in l for l in _constraint_lines((), AxisStatus(2)))
 
 
