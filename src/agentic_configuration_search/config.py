@@ -186,8 +186,9 @@ class CropClassifierCfg:
     The levers are correcting class_confusion and suppressing background FPs.
     Training runs once per run (loop.adapt_round) and each proposal only
     re-scores the λ grid. Training hyperparameters are the worker's
-    universal-best constants (not knobs); only tripwires, the λ grid and the
-    gate live here."""
+    universal-best constants (not knobs); only tripwires, the training length,
+    the λ grid and the gate live here. Training uses every crop for a fixed
+    length and keeps the last weights (no validation split, no early stop)."""
     min_samples: int = 32            # total-crop tripwire — skip training below this
     min_background: int = 4          # minimum background crops — reclassification is pointless without them
     # blend λ grid — [0, 1]. λ=0 is relabel-only (scores unchanged, fixes only
@@ -203,6 +204,8 @@ class CropClassifierCfg:
     # then the rescorer refit on top). λ changes only when it beats the
     # champion's λ by more than margin
     retune_lambda: bool = True
+    # training length in optimizer steps — None means the worker constant EPOCHS
+    max_steps: int | None = None
 
 
 @dataclass(frozen=True)
@@ -508,6 +511,8 @@ def _validate(cfg: Config) -> None:
                           f"one of {TILING_MERGES}")
     if cfg.gate.margin < 0:
         raise ConfigError(f"gate.margin cannot be negative ({cfg.gate.margin})")
+    if cfg.crop_classifier.max_steps is not None and cfg.crop_classifier.max_steps < 1:
+        raise ConfigError(f"crop_classifier.max_steps must be at least 1 ({cfg.crop_classifier.max_steps})")
     if cfg.crop_classifier.margin < 0:
         raise ConfigError("crop_classifier.margin cannot be negative "
                           f"({cfg.crop_classifier.margin})")

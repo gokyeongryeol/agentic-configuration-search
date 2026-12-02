@@ -33,6 +33,25 @@ for _t in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
     os.environ.setdefault(_t, "1")
 
 
+def load_run_dataset(cfg):
+    """The dataset split the way the run split it (split.seed, split.fit_train_ratio)
+    — fit_train/fit_dev must be the run's for --split fit_dev (the rescorer reads
+    only all of train, which the split does not change)."""
+    from agentic_configuration_search.core.data import load_dataset
+    return load_dataset(Path(cfg.dataset).resolve(), seed=cfg.split.seed,
+                        fit_train_ratio=cfg.split.fit_train_ratio)
+
+
+def prediction_rows(split, dets, ontology) -> list[dict]:
+    """predictions.json rows — the category is the dataset's original name
+    (ontology.id_to_display); the pipeline itself uses normalized names."""
+    names = ontology.id_to_display
+    return [{"image": e.file_name, "category_id": d["category_id"],
+             "category": names[d["category_id"]], "score": round(float(d["score"]), 6),
+             "box_xyxy": [round(float(v), 2) for v in d["box"]]}
+            for e, per in zip(split.images, dets) for d in per]
+
+
 def apply_serving_state(detector_hooks: dict, champ: dict) -> None:
     """Load the champion's serving state — weights, classifier artifact and its
     blend λ — through the same hooks as the loop.
@@ -135,7 +154,6 @@ def main(argv=None) -> int:
 
     from agentic_configuration_search.config import load_config
     from agentic_configuration_search.core import metrics
-    from agentic_configuration_search.core.data import load_dataset
     from agentic_configuration_search.eval.runner import (chosen_groups, combined_detections,
                                                      infer_for_groups)
     from agentic_configuration_search.fitting.materials import Materials
@@ -150,7 +168,7 @@ def main(argv=None) -> int:
            json.loads((run_dir / "champion_eval.json").read_text())["tau_test"].items()}
     cfg = load_config(args.config)
     repo_root = Path.cwd()
-    ds = load_dataset(Path(cfg.dataset).resolve())
+    ds = load_run_dataset(cfg)
     if args.images:
         split = _image_split(Path(args.images).resolve(), ds.ontology)
     elif args.split == "test":
@@ -190,11 +208,7 @@ def main(argv=None) -> int:
 
     # apply τ_test — cut on the same channel that won adoption (rescored or raw scores)
     dets = [[d for d in per if d["score"] >= tau[d["category_id"]]] for per in floor]
-    names = ds.ontology.id_to_name
-    out = [{"image": e.file_name, "category_id": d["category_id"],
-            "category": names[d["category_id"]], "score": round(float(d["score"]), 6),
-            "box_xyxy": [round(float(v), 2) for v in d["box"]]}
-           for e, per in zip(split.images, dets) for d in per]
+    out = prediction_rows(split, dets, ds.ontology)
     out_path = Path(args.out) if args.out else run_dir / "predictions.json"
     out_path.write_text(json.dumps(out, indent=2, ensure_ascii=False))
     print(f"{len(out)} detections / {len(paths)} images → {out_path}")

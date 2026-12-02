@@ -32,6 +32,7 @@ from pathlib import Path
 import yaml
 
 from ..config import Config, config_from_dict
+from ..core.coco import normalize_aliases
 from ..core.data import Dataset, load_dataset, prescreen_subset, subset_split
 from ..diagnose import describe, residual, story
 from ..diagnose.errors import diagnose, size_profile
@@ -871,7 +872,7 @@ class Loop:
 
     def _guard_material(self, c: dict, materials, skipped: list) -> bool:
         """If materials are empty, record in skipped and return True — the caller drops the candidate."""
-        axis = _empty_material(c["axes"], materials, self.cfg.mine.text_aliases)
+        axis = _empty_material(c["axes"], materials, normalize_aliases(self.cfg.mine.text_aliases))
         if axis is None:
             return False
         log.info("candidate %s: %s material is empty, same as baseline — rejected", c["id"], axis)

@@ -37,23 +37,66 @@ def slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
 
+def prompt_name(name: str) -> str:
+    """Class name fed to the text encoder: lowercase, and every run of characters
+    that are not letters or digits (`-` `_` `/` `.` parentheses ...) becomes one
+    space. YOLOE's CLIP text tower was trained on natural lowercase text, so
+    "Cracks-Scratches" and "cracks scratches" give different embeddings (the
+    separators become tokens of their own). Non-ASCII letters are kept. If no
+    character is left, the original name is used as is."""
+    out = re.sub(r"[\W_]+", " ", name.lower()).strip()
+    return out or name
+
+
+def normalize_aliases(aliases: dict | None) -> dict[str, str]:
+    """Manual aliases (config `mine.text_aliases`) go through `prompt_name` too, keys
+    (class names) and values (phrases) — keys must match the normalized ontology
+    names, and values are the same text-encoder input as class names."""
+    return {prompt_name(str(k)): prompt_name(str(v)) for k, v in (aliases or {}).items()}
+
+
 # ------------------------------------------------------------------ Ontology
 
 @dataclass
 class ClassDef:
+    """One class. `name` is the normalized name (`prompt_name`) the whole pipeline
+    uses (queries, tail training captions, material keys, planner); `raw_name` is
+    the original name written in the dataset — used only for human-facing output
+    (predictions.json of scripts/predict.py). Empty means the same as name."""
     id: int
     name: str
     slug: str
+    raw_name: str = ""
 
 
 class Ontology:
-    """Class list + id<->name<->slug mappings."""
+    """Class list + id<->name<->slug mappings.
+
+    Names are **always normalized at construction** — whatever path builds it
+    (COCO categories, an artifact's to_dict, a test's ClassDef), no unnormalized
+    name enters the pipeline. The original name survives only as `raw_name` /
+    `id_to_display`. If normalization maps two different names to the same one,
+    that is an error, since the response text could no longer tell them apart."""
 
     def __init__(self, classes: list[ClassDef]):
-        self.classes = sorted(classes, key=lambda c: c.id)
+        normed, seen = [], {}
+        for c in sorted(classes, key=lambda c: c.id):
+            raw = c.raw_name or c.name
+            name = prompt_name(c.name)
+            # normalization merging **different** original names is an error. Names
+            # that were already the same (duplicate classes) keep the behavior they had
+            # before normalization — consumers tell them apart by id
+            if name in seen and seen[name] != raw:
+                raise ValueError(f"class name normalization collision: {seen[name]!r} and {raw!r} "
+                                 f"both become {name!r} — fix the dataset's class names")
+            seen.setdefault(name, raw)
+            normed.append(ClassDef(id=c.id, name=name, slug=c.slug, raw_name=raw))
+        self.classes = normed
         self.id_to_name = {c.id: c.name for c in self.classes}
         self.name_to_id = {c.name: c.id for c in self.classes}
         self.id_to_slug = {c.id: c.slug for c in self.classes}
+        # original names for human-facing output (scripts/predict.py's predictions.json)
+        self.id_to_display = {c.id: c.raw_name for c in self.classes}
 
     @classmethod
     def from_categories(cls, categories: list[dict]) -> "Ontology":
@@ -74,7 +117,8 @@ class Ontology:
         return cls(kept)
 
     def to_dict(self) -> dict:
-        return {"classes": [{"id": c.id, "name": c.name, "slug": c.slug} for c in self.classes]}
+        return {"classes": [{"id": c.id, "name": c.name, "slug": c.slug, "raw_name": c.raw_name}
+                            for c in self.classes]}
 
     @classmethod
     def from_dict(cls, data: dict) -> "Ontology":

@@ -24,12 +24,15 @@ from .paths import (PACKAGE_PARENT, VLLM_VENV,  # noqa: E402,F401
 
 def run_adapt_worker(repo_root: Path, *, manifest: Path, num_classes: int,
                      out_path: Path, device: str, log_path: Path,
+                     max_steps: int | None = None,
                      popen=subprocess.Popen) -> Path:
     """Train the crop classifier (SigLIP2+LoRA) — one-shot subprocess in the vLLM venv.
 
     Same pattern as the dinov3 worker (`-m agentic_configuration_search.workers.adapt`):
     torch and peft live in the vLLM venv and the package stays torch-free.
     Hyperparameters are worker constants (universal-best), so none are taken here.
+    The exception is the training length — given max_steps, the worker trains exactly
+    that many steps instead of EPOCHS.
     """
     python = repo_root / VLLM_VENV / "bin" / "python"
     if not python.exists():
@@ -40,6 +43,8 @@ def run_adapt_worker(repo_root: Path, *, manifest: Path, num_classes: int,
     cmd = [str(python), "-m", "agentic_configuration_search.workers.adapt",
            "--manifest", str(manifest), "--num-classes", str(int(num_classes)),
            "--out", str(out_path), "--device", device]
+    if max_steps is not None:
+        cmd += ["--max-steps", str(int(max_steps))]
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log.info("running adapt worker: num_classes=%d device=%s (log: %s)",
              num_classes, device, log_path)

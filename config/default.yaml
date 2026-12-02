@@ -145,6 +145,7 @@ crop_classifier:                          # detection reclassification axis — 
   margin: 0.01                            # adopt the arm only if fit_dev ΔF(β) exceeds this
   reuse: true                             # train once per run (<run>/classifier_cache/), later proposals re-score only the λ grid
   retune_lambda: true                     # while the champion has a classifier, ordinary candidates (own setting) and lora candidates (winning arm) re-choose λ
+  max_steps: null                         # fix the training length in optimizer steps. null = worker constant EPOCHS (no early stop)
 
 lora:                                     # tail fine-tune + λ-interpolation arms — off by default, the planner turns it on
   min_images: 20                          # block lora candidates if fit_train has fewer images

@@ -161,7 +161,7 @@ def assemble_artifacts(adapt_out: Path, ontology: Ontology) -> None:
     }, indent=2, ensure_ascii=False))
 
 
-def train_key(*, fit_train: Split, ontology: Ontology) -> dict:
+def train_key(*, fit_train: Split, ontology: Ontology, max_steps: int | None = None) -> dict:
     """Key deciding whether a classifier trained in the run is reused — the
     training split, the ontology and the client's rebuild contract (worker
     constants).
@@ -175,14 +175,20 @@ def train_key(*, fit_train: Split, ontology: Ontology) -> dict:
     change within a run, so the key is effectively one per run — it guards
     against reusing a run directory with another dataset."""
     from .tail import split_identity
+    worker = {"model": MODEL_NAME, "lora_r": LORA_R, "lora_alpha": LORA_ALPHA,
+              "lora_target": LORA_TARGET_NAME, "image_size": IMAGE_SIZE,
+              # training scheme — every crop, run to a fixed length (no validation split, no early stop)
+              "schedule": "fixed"}
+    if max_steps is not None:       # training length — None means the worker constant EPOCHS
+        worker["max_steps"] = int(max_steps)
     return {"fit_train": split_identity(fit_train),
             "ontology": ontology.to_dict(),
-            "worker": {"model": MODEL_NAME, "lora_r": LORA_R, "lora_alpha": LORA_ALPHA,
-                       "lora_target": LORA_TARGET_NAME, "image_size": IMAGE_SIZE}}
+            "worker": worker}
 
 
 def train_crop_classifier(repo_root: Path, *, manifest: Path, ontology: Ontology,
-                          out_dir: Path, device: str, log_path: Path) -> Path:
+                          out_dir: Path, device: str, log_path: Path,
+                          max_steps: int | None = None) -> Path:
     """Worker training + artifact assembly — returns the directory to load into the client."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -190,6 +196,6 @@ def train_crop_classifier(repo_root: Path, *, manifest: Path, ontology: Ontology
     external.run_adapt_worker(repo_root, manifest=manifest,
                               num_classes=num_classes,
                               out_path=out_dir / "classifier.pt",
-                              device=device, log_path=log_path)
+                              device=device, log_path=log_path, max_steps=max_steps)
     assemble_artifacts(out_dir, ontology)
     return out_dir

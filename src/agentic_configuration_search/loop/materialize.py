@@ -23,6 +23,7 @@ import logging
 import random
 from pathlib import Path
 
+from ..core.coco import normalize_aliases
 from ..core.prompts import PromptBox
 from ..fitting import mine
 from ..fitting.materials import Materials
@@ -206,9 +207,10 @@ def materialize(cfg, dataset, axes: dict, out_dir: Path, *, client=None,
                             for name, entries in vn_src.items() if entries}
 
     # --- text alias ---
-    aliases: dict[str, str] = dict(params.text_aliases)
+    manual = normalize_aliases(params.text_aliases)   # manual aliases use normalized names and phrases too
+    aliases: dict[str, str] = dict(manual)
     if "aliases" in inherited:
-        aliases = {**parent_mat.aliases, **params.text_aliases}
+        aliases = {**parent_mat.aliases, **manual}
     elif axes["alias"]:
         # the caption source is not the served exemplars but plenty of large-enough
         # GT crops per class (captioner output = vocabulary sample for text
@@ -222,13 +224,13 @@ def materialize(cfg, dataset, axes: dict, out_dir: Path, *, client=None,
         reports["alias_captioner"] = axes["alias"]
         pools = mine.collect_caption_pools(source, cap, normalize=True)
         generated, alias_report = mine.alias_candidates(
-            pools, class_names, params.text_aliases,
+            pools, class_names, manual,
             _require(refine_alias_fn, "refine_alias_fn", "alias"))
-        aliases = {**generated, **params.text_aliases}   # manual always wins
+        aliases = {**generated, **manual}   # manual always wins
         # a class with no source crop shows its reason in the same place — it
         # never reached the captioner
         for name, rec in reports["alias_caption_source"].items():
-            if not rec["chosen"] and name not in params.text_aliases:
+            if not rec["chosen"] and name not in manual:
                 alias_report["rejected"].setdefault(
                     name, "no caption source crop — no GT with a short side of at "
                           f"least mine.caption_min_side ({params.caption_min_side}px)")

@@ -145,7 +145,8 @@ def _train_or_reuse(cfg, ds, base_setting: dict, materials, out_dir: Path, *,
     None every call mines and trains in the candidate directory."""
     entry = meta = key = None
     if cache_dir is not None:
-        key = train_key(fit_train=ds.fit_train, ontology=ds.ontology)
+        key = train_key(fit_train=ds.fit_train, ontology=ds.ontology,
+                        max_steps=cfg.crop_classifier.max_steps)
         entry = Path(cache_dir) / key_digest(key)[:16]
         meta = entry / CACHE_META
         if meta.exists():
@@ -179,7 +180,9 @@ def _train_or_reuse(cfg, ds, base_setting: dict, materials, out_dir: Path, *,
     target = entry if entry is not None else out_dir
     artifact = train_fn(repo_root, manifest=manifest, ontology=ds.ontology,
                         out_dir=target / "artifact",
-                        device=cfg.mine.device, log_path=out_dir / "train.log")
+                        device=cfg.mine.device, log_path=out_dir / "train.log",
+                        # training length (step budget) — not passed at the default (None, worker constant)
+                        **({"max_steps": cc.max_steps} if cc.max_steps is not None else {}))
     if meta is not None:
         # the mark goes last — if the process dies mid-training there is no mark
         # and the next call retrains
