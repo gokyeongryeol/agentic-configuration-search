@@ -357,10 +357,11 @@ planner's input for the same round.
   through the same filters as planner and human candidates, whichever planner
   is used.
 - **tune first (`search.tune_first`, on by default).** If no candidate in the
-  run has asked for tune yet (whatever its outcome — the requested axes count —
-  except drops that say nothing about tune itself: an unmeasurable combination
-  such as tune with a newly enabled crop_classifier, an invalid or duplicate
-  setting, or the candidate cap), and none of this round's candidates would be
+  run has asked for tune and reached tune wiring yet (measured, the tune
+  tripwire, no wiring in the run, an error — a request dropped before that by a
+  filter, an unmeasurable combination such as tune with a newly enabled
+  crop_classifier, the candidate cap or another axis's empty material does not
+  count), and none of this round's candidates that survived the filter would be
   measured as a tune arm, the loop adds one tune
   candidate on top of the champion (`r<round>_tune_first`, `source: rule`,
   `planner.deterministic.tune_first`), whichever planner is used. Training the
