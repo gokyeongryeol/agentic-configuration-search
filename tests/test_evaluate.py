@@ -334,3 +334,22 @@ def test_runner_gate_passes_the_objective():
     from agentic_configuration_search.loop import runner
 
     assert "objective=self.cfg.objective" in inspect.getsource(runner.Loop._gate)
+
+
+def test_rescored_per_class_prf_uses_the_runs_beta(dataset_root, monkeypatch):
+    """The rescorer's per_class_prf is F(β) with the run's β, like holdout scoring's."""
+    from tests.test_screen import _junk_class2
+    from agentic_configuration_search.core import metrics
+    from agentic_configuration_search.loop import rescore
+    ds = load_dataset(dataset_root, seed=0, fit_train_ratio=0.8)
+    split = ds.fit_dev
+    preds = {f"{e.file_name}#{j}": {"image": e.file_name, **d}
+             for e, dets in zip(split.images, _junk_class2(split))
+             for j, d in enumerate(dets)}
+    monkeypatch.setattr(rescore, "apply_to_preds", lambda cfg, ds, setting, r, p: p)
+    cfg = config_from_dict({"dataset": "x", "beta": 2.0, "search": {"tau_refine": False}})
+    out = rescore.rescored_split_score(cfg, ds, {"configs": [], "per_class": {1: {}, 2: {}}},
+                                       None, preds, split)
+    for cid, prf in out["per_class_prf"].items():
+        assert prf["f_beta"] == pytest.approx(metrics.class_prf_at(
+            out["records"], cid, 0.0, cfg.detector.iou_threshold, 2.0)["f_beta"])
