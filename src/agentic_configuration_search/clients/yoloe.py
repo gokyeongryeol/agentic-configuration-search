@@ -403,8 +403,8 @@ def _load_classifier_state(model, ckpt: dict, where) -> None:
     "trainable" checkpoints hold only the LoRA adapter and head; the backbone
     stays the pretrained weights the model was rebuilt from. Every trainable
     key the model has must be present and nothing else — a missing one would
-    silently leave a freshly initialized layer. Checkpoints without the marker
-    (older runs) hold the full state dict and load strictly as before."""
+    silently leave a freshly initialized layer. A checkpoint without the marker
+    holds the full state dict and loads strictly."""
     state = ckpt["state_dict"]
     if ckpt.get("state_dict_format") != "trainable":
         model.load_state_dict(state, strict=True)

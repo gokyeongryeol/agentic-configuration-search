@@ -560,7 +560,7 @@ class Loop:
     def _diagnosis(self, champion: dict, round_dir: Path,
                    prev: Path | None = None) -> dict:
         """Diagnosis on train (detailed) + holdout (anonymized aggregates) — the
-        planner's input. (Artifact key/file name "test" is legacy.)
+        planner's input. (The artifact key/file name "test" is the holdout.)
 
         If a diagnosis with the same inputs (_diagnosis_key) exists in this round
         or the previous one (prev), it is not recomputed (_reuse_diagnosis)."""
@@ -1092,7 +1092,7 @@ class Loop:
         compared **before** the refit, against the champion's pre-rescorer
         channel.
 
-        If it passes on the subset, the full fit_dev is screened as before — the
+        If it passes on the subset, the full fit_dev is screened — the
         final numbers and adoption verdict equal those without a prescreen (the
         pass cache reuses the subset's passes)."""
         s = self.cfg.screen

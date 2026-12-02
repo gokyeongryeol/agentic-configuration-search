@@ -102,7 +102,7 @@ class ScreenCfg:
     # tiling prescreen — a candidate turning on grid ≥ prescreen_min_grid is first
     # scored on a deterministic fit_dev subset (max(min_images, ⌈fraction·N⌉)
     # images). If no class uses a tile there it is rejected without the full
-    # screen; otherwise the full fit_dev is screened as before. A null fraction
+    # screen; otherwise the full fit_dev is screened. A null fraction
     # turns it off. If the subset would be max_share of fit_dev or more, the full
     # screen runs directly — a passing candidate is re-screened in full, so a
     # large subset saves nothing.

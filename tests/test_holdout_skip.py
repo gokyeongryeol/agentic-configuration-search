@@ -1,10 +1,9 @@
 """A candidate that clearly lost on fit_dev or equals the champion is not sent to
 the holdout gate.
 
-Why: in validation runs, screen sent the top top_k (2) by fit_dev to holdout
-regardless of how they fared against the champion, so candidates whose
-`fit_dev_cmp` was a clear loss (ub < 0) or exactly the champion (delta = ub = 0)
-reused holdout across three datasets.
+Without this, screen would send the top top_k by fit_dev to holdout regardless of
+how they fare against the champion, so a candidate whose `fit_dev_cmp` is a clear
+loss (ub < 0) or exactly the champion (delta = ub = 0) would reuse holdout.
 
 The verdict reads only fit_dev (per-image (tp, fp, fn) counted at screen
 thresholds) — holdout plays no part.

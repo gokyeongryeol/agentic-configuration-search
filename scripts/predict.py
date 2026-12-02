@@ -11,7 +11,7 @@
 
 Thresholds come from **tau_test** in `champion_eval.json`, not from champion.json —
 the latter holds the screen (fit_dev) thresholds; the adopted performance was
-achieved with the former (estimated on holdout; the field name is legacy).
+achieved with the former (estimated on holdout — `tau_test` names the holdout thresholds).
 
 Usage:
   .venv/bin/python scripts/predict.py runs/<ds>/run --config config/generated/par_<ds>.yaml

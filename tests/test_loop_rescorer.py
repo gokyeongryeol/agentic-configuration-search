@@ -105,7 +105,7 @@ def test_rescorer_candidate_adopted_end_to_end(root, tmp_path, monkeypatch):
     assert result.champion["axes"]["rescorer"] is True
     # per-class α — only classes with proven gain are calibrated, so the improvement is partial
     assert result.champion["eval"]["objective_f"] > base_micro + 0.1
-    # tau_test (legacy name; estimated on holdout) was re-estimated on the calibrated channel
+    # tau_test (the holdout thresholds) was re-estimated on the calibrated channel
     assert set(result.champion["eval"]["tau_test"]) == {1, 2}
     # rescorer artifact is attached to the champion and loadable
     rp = Path(result.champion["rescorer_path"])

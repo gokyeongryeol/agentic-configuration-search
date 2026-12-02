@@ -2,8 +2,8 @@
 
 Contract pinned here: the crops and phrases carried into prompts (material) are determined by train
 alone. Perturbing **holdout** GT must leave the content fingerprint of materialize output unchanged.
-The only exception is `tau_test` (the decision threshold estimated on holdout — the field name is
-legacy, kept for artifact compatibility), which is an output of eval.evaluate, not material.
+The only exception is `tau_test` (the decision threshold estimated on holdout — `tau_test` names
+the holdout thresholds), which is an output of eval.evaluate, not material.
 
 materialize does not take holdout at the signature level (it reads only dataset.train), but this
 test is a regression defense — if someone passes the whole Dataset and starts reading holdout,

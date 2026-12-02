@@ -168,17 +168,17 @@ def test_grid_zoom_and_overlap_hold_per_axis():
 
 
 def test_default_grids_match_old_640_slices():
-    """The default grids (grid 2 and 3, overlap 0.5) match the old slice 416 / 320 at
-    640px in tile count (4 / 9) and zoom (1.5x / 2.0x)."""
+    """The default grids (grid 2 and 3, overlap 0.5) give ≈427 / 320 px slices at 640px:
+    tile count 4 / 9 and zoom 1.5x / 2.0x."""
     t2, _ = tiling.tile_plan(640, 640, {"grid": 2, "overlap": 0.5})
     t3, _ = tiling.tile_plan(640, 640, {"grid": 3, "overlap": 0.5})
     assert len(t2) == 4 and len(t3) == 9
     assert t3[0] == (0, 0, 320, 320)
-    assert abs((t2[0][2] - t2[0][0]) - 416) <= 16
+    assert t2[0] == (0, 0, 427, 427)
 
 
 def test_yoloe_grid_matches_old_384_slice():
-    """The yoloe configs' grid 2 / overlap 0.33 keeps the old 384px 2×2 tiles at 640px."""
+    """The yoloe configs' grid 2 / overlap 0.33 gives 384px 2×2 tiles at 640px."""
     tiles, _ = tiling.tile_plan(640, 640, {"grid": 2, "overlap": 0.33})
     assert len(tiles) == 4 and tiles[0] == (0, 0, 384, 384)
 
@@ -209,10 +209,10 @@ def test_run_tiled_grid_calls_full_plus_g_squared():
 
 
 
-# --- merge vectorization: results must be bit-identical to the old implementation (a 1×1 IoU per detection pair) ---
+# --- merge vectorization: results must be bit-identical to the per-pair reference (a 1×1 IoU per detection pair) ---
 
 def _reference_merge(full_dets, tile_dets, mode="nmm", tiles=None, width=0, height=0):
-    """merge as it was before vectorization — the equivalence reference."""
+    """The per-box (unvectorized) merge — the equivalence reference."""
     import numpy as np
     from agentic_configuration_search.core.tiling import NMS_IOU, _iou_matrix, _seam_adjacent, interior_seams
     pool = [{**d, "sources": list(d.get("sources", ["full"]))} for d in full_dets]
@@ -299,9 +299,8 @@ def test_merge_matches_pairwise_reference(seed, mode):
 
 
 def test_merge_is_fast_on_topk_sized_inputs():
-    """apply_topk (300) per piece × (full + 4 tiles) — the old implementation took
-    seconds to tens of seconds per image (a 1×1 numpy IoU per detection pair).
-    It must stay under a second per image."""
+    """apply_topk (300) per piece × (full + 4 tiles) — a 1×1 numpy IoU per detection
+    pair is far too slow here; the merge must stay under a second per image."""
     import random
     import time
     rng = random.Random(0)

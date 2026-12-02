@@ -1,13 +1,12 @@
 """Variants of clearly-lost values are measured on a fit_dev subset first
 (lost-value prescreen).
 
-Why: in validation runs (soccer, aquarium) exact combination dedup blocked only
-the same combination, so variants of values that lost badly (alias=vlm,
-exemplar=fn_arm) went through the full screen and holdout only to confirm the
+Exact combination dedup blocks only the same combination, so variants of a value
+that lost badly would go through the full screen and holdout only to confirm the
 same result. Variants are not blocked — instead, a candidate containing a value
 that clearly lost **on fit_dev** under the current champion goes to the full
-screen only if the bootstrap upper bound of (candidate − champion) micro F(β) on
-the subset is at or above 0.
+screen only if the bootstrap upper bound of (candidate − champion) decision-metric
+F(β) on the subset is at or above 0.
 
 The verdict is a pure function reading only history rows (`fit_dev_cmp`,
 planner.ledger). Holdout results are not used for it.

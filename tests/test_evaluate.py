@@ -1,4 +1,4 @@
-"""eval/evaluate — holdout τ estimation (legacy field name tau_test) and the adoption gate."""
+"""eval/evaluate — holdout τ estimation (tau_test: the holdout thresholds) and the adoption gate."""
 
 import pytest
 

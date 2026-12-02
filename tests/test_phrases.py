@@ -47,7 +47,7 @@ def test_refine_prompt_is_safety_filter_only():
     assert "do not judge whether the confusion" in low
     assert "cannot see the crops" in low
     assert "keep every phrase unless" in low
-    assert "keep a phrase only if" not in low   # the old keep criterion must not come back
+    assert "keep a phrase only if" not in low   # the rule is keep-unless, not keep-only-if
     for token in ("synonym", "part or an attribute", "family or material", "generic"):
         assert token in low, token
     assert "do not invent other" in low

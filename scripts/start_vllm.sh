@@ -64,7 +64,7 @@ mkdir -p runs
 
 if [ "$STOP" = 1 ]; then
     # Don't shut down while a run uses it — that would pull the planner out from under a live experiment.
-    # The pattern also matches `za run` (legacy CLI name) since the vLLM may be shared with other checkouts.
+    # The pattern also matches `za run` — another CLI name that checkouts sharing this vLLM may use.
     if pgrep -f "(za|acs) run --config" >/dev/null 2>&1; then
         echo "[vllm] an acs run is active — not stopping the planner. Stop the run first"; exit 1
     fi

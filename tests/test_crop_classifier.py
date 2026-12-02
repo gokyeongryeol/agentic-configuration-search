@@ -227,8 +227,8 @@ def test_worker_saves_only_trainable_params(tmp_path):
 
 def test_loader_round_trips_trainable_checkpoint(tmp_path):
     """A trainable checkpoint put onto a freshly rebuilt model gives the trained
-    model's outputs exactly; a missing key is refused; an old full checkpoint
-    still loads strictly."""
+    model's outputs exactly; a missing key is refused; a checkpoint without the
+    trainable marker (a full state dict) loads strictly."""
     import torch
     from agentic_configuration_search.clients.yoloe import _load_classifier_state
     from agentic_configuration_search.workers import adapt as worker
@@ -257,7 +257,7 @@ def test_loader_round_trips_trainable_checkpoint(tmp_path):
         _load_classifier_state(_tiny_peft(0), broken, tmp_path)
 
     full = {"state_dict": trained.state_dict(), "num_classes": 3,
-            "classifier_model": "siglip"}            # an older run's format
+            "classifier_model": "siglip"}            # no trainable marker: the full state dict
     old = _tiny_peft(1)
     _load_classifier_state(old, full, tmp_path)
     assert torch.equal(old(x), trained(x))

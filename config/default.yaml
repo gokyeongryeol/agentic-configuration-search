@@ -57,8 +57,8 @@ screen:
   # tiling prescreen — a candidate turning on grid ≥ min_grid is first scored on a
   # deterministic fit_dev subset (max(min_images, ⌈fraction·N⌉) images by filename
   # hash). If no class uses a tile there, it is rejected as axis_unused without the
-  # full screen; otherwise the full fit_dev is screened as before (numbers
-  # unchanged). null turns it off (0 is refused).
+  # full screen; otherwise the full fit_dev is screened (the numbers equal those
+  # without a prescreen). null turns it off (0 is refused).
   prescreen_fraction: 0.25
   prescreen_min_images: 20
   prescreen_min_grid: 2                   # every grid — an unused tiling candidate is most often grid 2

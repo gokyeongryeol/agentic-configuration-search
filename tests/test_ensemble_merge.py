@@ -1,4 +1,4 @@
-"""ensemble.merge_modalities vectorized — results must equal the old implementation (a 1×1 IoU per pair)."""
+"""ensemble.merge_modalities vectorized — results must equal the per-pair reference (a 1×1 IoU per pair)."""
 
 import random
 import time
