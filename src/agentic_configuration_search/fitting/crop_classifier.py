@@ -18,7 +18,8 @@ loop.adapt_round):
 thresholds estimated on fit_dev** — using tau_test (a legacy name; it is
 estimated on holdout) would let the holdout pick training material and break
 material purity. The contract is that the caller (loop.adapt_round) passes the
-setting's per_class thresholds.
+setting's per_class thresholds. A class the τ_c rule turned off (τ =
+metrics.OFF_THRESHOLD) passes no detection, so it yields no background crops.
 """
 
 from __future__ import annotations

@@ -23,10 +23,13 @@ the thresholds are refined one class at a time to **raise micro F(β) directly**
 (the other classes held fixed; turning a class off is a candidate; a move needs
 a micro F gain above `search.tau_tolerance`). Looking only at per-class F, a
 class the detector barely hits still picks a low τ with F > 0 and keeps its FPs,
-and the moment its TPs drop to 0 the τ jumps and the FPs vanish, so a few TPs
-swing micro F between splits. Holdout scoring (`tau_test`), screen (fit_dev) and
-the rescorer all use this rule, so both sides of a comparison do. A class turned
-off has τ = `core.metrics.OFF_THRESHOLD` (just above 1, so no score reaches it).
+and once its TPs drop to 0 its F is 0 everywhere and τ lands wherever the tie
+rule puts it, so its FPs may stay or go — a few TPs swing micro F between
+splits. Holdout scoring (`tau_test`), screen (fit_dev) and the rescorer's
+re-scoring all use this rule, so both sides of a comparison do (the rescorer's
+per-class α_c is still picked on per-class F(β)). A class turned off has τ =
+`core.metrics.OFF_THRESHOLD` (just above 1, so no score reaches it); it yields
+no background crops for the crop classifier, which mines at these thresholds.
 
 ### fit_train subset — training time does not follow the dataset size
 
@@ -209,7 +212,7 @@ holdout (thresholds included) feeds materials (`test_materialize_purity` and
 | `tiling` | none — an inference setting | tiled and untiled configs are chosen from the same grid, shared by all classes (a text-only candidate runs the text pass per tiling variant). If untiled wins, `axis_unused`. Grids ≥ `screen.prescreen_min_grid` are first screened on a `fit_dev` subset | 〃 |
 | `rescorer` | `fit_train`: discriminator training (area statistics over all of train, row cap `rescorer.max_train_rows`) | per-class α grid — identity unless the gain exceeds `rescorer.margin` | 〃 |
 | `tune` | `fit_train`: YOLOE full fine-tune (fixed length, no early stopping or validation split) | λ grid — the arm's ΔF must exceed `tune.margin` | 〃 |
-| `crop_classifier` | `fit_train`: GT crops (positive) and false positives from a fit_train pass (background), mined at the `fit_dev` thresholds (fixed-length training, no early stopping) | the λ grid is scored on `fit_dev`; the best ΔF must exceed `crop_classifier.margin` | 〃 |
+| `crop_classifier` | `fit_train`: GT crops (positive) and false positives from a fit_train pass (background), mined at the `fit_dev` thresholds — a class turned off by the τ_c rule gives no background crops (fixed-length training, no early stopping) | the λ grid is scored on `fit_dev`; the best ΔF must exceed `crop_classifier.margin` | 〃 |
 
 ## Round loop
 

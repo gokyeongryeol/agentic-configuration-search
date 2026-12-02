@@ -139,3 +139,38 @@ def test_modality_pick_per_class(ds, monkeypatch):
     diag = out["modality_diagnostic"]
     assert diag["2"]["semantic"]["f_beta"] == pytest.approx(0.0)
     assert diag["2"]["text"]["f_beta"] == pytest.approx(1.0)
+
+
+def _junk_class2(split):
+    """Class 1 is hit exactly; class 2 gets five FPs per image and one TP in the
+    first image only, all at score 0.2 — its per-class F(β)-max τ keeps the FPs."""
+    out = []
+    for i, e in enumerate(split.images):
+        dets = [{"box": list(a.bbox_xyxy), "score": 0.9, "category_id": 1,
+                 "sources": ["full"]} for a in e.annotations if a.category_id == 1]
+        dets += [{"box": [k, k, k + 3, k + 3], "score": 0.2, "category_id": 2,
+                  "sources": ["full"]} for k in range(0, 50, 10)]
+        if i == 0:
+            dets += [{"box": list(a.bbox_xyxy), "score": 0.2, "category_id": 2,
+                      "sources": ["full"]} for a in e.annotations if a.category_id == 2]
+        out.append(dets)
+    return out
+
+
+@pytest.mark.parametrize("tau_micro", [True, False])
+def test_screen_refines_thresholds_by_micro_f(ds, monkeypatch, tau_micro):
+    """screen applies the τ_c rule (eval.evaluate.refine_thresholds) after the modality
+    pick: with search.tau_micro the junk class is turned off and the fit_dev micro F
+    is scored at the refined τ; without it the per-class τ keeps the FPs."""
+    from agentic_configuration_search.core.metrics import OFF_THRESHOLD
+    fit_dev = ds.fit_dev
+    monkeypatch.setattr(gateway, "infer_config",
+                        lambda *a, **kw: _junk_class2(fit_dev))
+    cfg = config_from_dict({"dataset": "x", "search": {"tau_micro": tau_micro}})
+    out = screen_candidate(cfg, object(), fit_dev, ds.ontology, Materials())
+    thr2 = out["per_class"][2]["threshold"]
+    if tau_micro:
+        assert thr2 == OFF_THRESHOLD and out["per_class"][2]["f_beta"] == 0.0
+        assert out["fit_dev_micro_f_beta"] > 0.5
+    else:
+        assert thr2 <= 0.2 and out["fit_dev_micro_f_beta"] < 0.5
