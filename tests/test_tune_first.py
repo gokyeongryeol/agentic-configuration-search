@@ -1,4 +1,4 @@
-"""search.tune_first — if nobody has asked for tune, the loop adds a tune candidate
+"""search.tune_first — if no tune request has reached tune wiring, the loop adds a tune candidate
 (planner.deterministic.tune_first)."""
 
 import json

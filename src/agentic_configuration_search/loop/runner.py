@@ -768,7 +768,7 @@ class Loop:
                                           self.disabled_values, facts=self._facts())
         fresh, dropped = self._filter(proposal["candidates"] + humans + carried,
                                       history)
-        # if nobody has asked for tune yet, the loop adds a tune candidate
+        # if no tune request has reached tune wiring yet, the loop adds a tune candidate
         # (search.tune_first) — decided on the candidates that survived the filter,
         # then filtered the same way
         rule = (deterministic.tune_first(
