@@ -32,6 +32,7 @@ from pathlib import Path
 import yaml
 
 from ..config import Config, config_from_dict
+from ..core import metrics
 from ..core.coco import normalize_aliases
 from ..core.data import Dataset, load_dataset, prescreen_subset, subset_split
 from ..diagnose import describe, residual, story
@@ -57,8 +58,7 @@ from .materialize import materialize
 
 log = logging.getLogger(__name__)
 
-# Round diagnosis artifacts — file names as before (diagnosis_test is the legacy
-# name of the holdout diagnosis)
+# Round diagnosis artifacts — diagnosis_test is the holdout diagnosis
 DIAG_FILES = ("diagnosis_train.json", "diagnosis_test.json")
 
 
@@ -233,18 +233,24 @@ class Loop:
     def _round_dir(self, r: int) -> Path:
         return self.out_dir / "rounds" / f"round_{r:03d}"
 
+    def _summary(self, champion: dict) -> dict:
+        """The champion summary of a history row (_champion_summary) — with this
+        run's classes, β and objective."""
+        return _champion_summary(champion, class_labels(self.ds.ontology),
+                                 self.cfg.beta, self.cfg.objective)
+
     def _save_champion(self, champion: dict) -> None:
         _write(self.out_dir / "champion.json",
                {k: champion[k] for k in ("round", "id", "axes", "materials_dir")}
                | {"setting": _setting_lite(champion["setting"]),
-                  "micro_f_beta": champion["eval"]["micro_f_beta"],
+                  "objective_f": champion["eval"]["objective_f"],
                   "weights": champion.get("weights"),
                   "adapt_root": champion.get("adapt_root"),
                   "adapt_lambda": champion.get("adapt_lambda"),
                   "rescorer_path": champion.get("rescorer_path"),
                   "forwards_per_image": setting_forwards(champion["setting"]),
-                  "fit_dev_micro_f_beta":
-                      champion["setting"].get("fit_dev_micro_f_beta")})
+                  "fit_dev_objective_f":
+                      champion["setting"].get("fit_dev_objective_f")})
         _write(self.out_dir / "champion_eval.json", champion["eval"])
 
     def _load_champion(self) -> dict:
@@ -252,7 +258,7 @@ class Loop:
         ev = json.loads((self.out_dir / "champion_eval.json").read_text())
         ev["tau_test"] = {int(k): v for k, v in ev["tau_test"].items()}
         setting = _setting_load(meta["setting"])
-        setting["fit_dev_micro_f_beta"] = meta["fit_dev_micro_f_beta"]
+        setting["fit_dev_objective_f"] = meta["fit_dev_objective_f"]
         return {"round": meta["round"], "id": meta["id"], "axes": meta["axes"],
                 "setting": setting,
                 "materials_dir": meta["materials_dir"], "eval": ev,
@@ -345,7 +351,7 @@ class Loop:
         base = self._adapt_lambda
         if not cc.retune_lambda or self._adapt_path is None or base is None:
             return setting0
-        f0 = setting0["fit_dev_micro_f_beta"]
+        f0 = setting0["fit_dev_objective_f"]
         grid = [{"lam": base, "f_beta": f0}]
         settings = {base: setting0}
         for lam in sorted({float(x) for x in cc.lambdas} - {base}):
@@ -354,7 +360,7 @@ class Loop:
                 s = self._screen(materials, axes)
             finally:
                 gateway.set_classifier_blend(base)
-            grid.append({"lam": lam, "f_beta": s["fit_dev_micro_f_beta"]})
+            grid.append({"lam": lam, "f_beta": s["fit_dev_objective_f"]})
             settings[lam] = s
         best = max(grid, key=lambda g: (g["f_beta"], g["lam"] == base, -g["lam"]))
         if best["f_beta"] - f0 <= cc.margin:
@@ -514,7 +520,7 @@ class Loop:
         key = {"champion": {k: champion.get(k) for k in
                             ("round", "id", "materials_dir", "weights",
                              "adapt_root", "adapt_lambda", "rescorer_path")}
-               | {"micro_f_beta": ev["micro_f_beta"], "tau_test": ev["tau_test"]},
+               | {"objective_f": ev["objective_f"], "tau_test": ev["tau_test"]},
                "config": hashlib.sha256(json.dumps(
                    cfg, sort_keys=True, default=str).encode()).hexdigest()}
         # normalize through a JSON round trip — compare in the stored key's shape
@@ -725,6 +731,7 @@ class Loop:
                           tiling_tp_min=self.cfg.search.tiling_tp_min,
                           budget=getattr(self, "_budget", None),
                           changes=getattr(self, "_changes", None),
+                          objective=self.cfg.objective,
                           prescreen=self._prescreen_info(),
                           retire_after=self.cfg.search.axis_retire_after,
                           min_delta=self.cfg.gate.min_delta,
@@ -815,7 +822,7 @@ class Loop:
             return None
         for c in proposal["candidates"] + proposal["dropped"]:
             c["reask"] = k
-        so_far = history + [{"round": r, "champion": _champion_summary(champion),
+        so_far = history + [{"round": r, "champion": self._summary(champion),
                              "candidates": rows}]
         # the axis status counts from the round's start — the same verdict as the
         # re-ask prompt (built from history)
@@ -980,7 +987,7 @@ class Loop:
 
     def _rescorer_compare(self, entry: dict, setting: dict, dev_preds: dict,
                           refit: dict) -> None:
-        """If the champion has a rescorer, also keep the fit_dev micro scored with its
+        """If the champion has a rescorer, also keep the fit_dev decision metric scored with its
         discriminator — history's rescorer_cmp. A record for weighing a scheme that
         trains the discriminator only when the champion changes, so it is never
         used for a decision. It uses the fit_dev predictions already made for the
@@ -990,7 +997,7 @@ class Loop:
             return
         from ..fitting.rescorer import Rescorer, dataset_fingerprint
         t0 = time.monotonic()
-        cmp = {"refit": refit["fit_dev_micro_f_beta"]}
+        cmp = {"refit": refit["fit_dev_objective_f"]}
         try:
             champ = Rescorer.load(Path(path), expect=dataset_fingerprint(
                 self.ds.root.name, self.ds.ontology))
@@ -1029,7 +1036,7 @@ class Loop:
     def _fit_dev_cmp(self, setting: dict | None, *, raw: bool = False,
                      split=None) -> dict | None:
         """Delta and one-sided paired-bootstrap upper bound of (candidate −
-        champion) fit_dev micro F(β) (eval.screen.fit_dev_gap) — the history
+        champion) fit_dev decision-metric F(β) (eval.screen.fit_dev_gap) — the history
         row's `fit_dev_cmp`.
 
         With raw, compare against the champion's pre-rescorer channel (the
@@ -1052,7 +1059,8 @@ class Loop:
             return None
         g = self.cfg.gate
         out = fit_dev_gap(base, rows, beta=self.cfg.beta, n_boot=g.bootstrap,
-                          seed=self.cfg.run_seed, alpha=1.0 - g.confidence)
+                          seed=self.cfg.run_seed, alpha=1.0 - g.confidence,
+                          objective=self.cfg.objective)
         # Identity is only an exact match of every per-image (tp, fp, fn) row — a
         # rounded delta and ub of 0 cannot tell "the same" from "very close"
         if _as_rows(base) == _as_rows(rows):
@@ -1075,7 +1083,7 @@ class Loop:
 
         (2) Lost value: a candidate containing a value that clearly lost on
         fit_dev under the current champion (lost_values, set by _filter). If the
-        bootstrap upper bound of (candidate − champion) micro F(β) is below 0,
+        bootstrap upper bound of (candidate − champion) decision-metric F(β) is below 0,
         reject as lost_value_prescreen — no point-estimate win is required (the
         same bar as a near miss). Without a subset (fit_dev is small, or the
         subset is screen.prescreen_max_share or more) it is measured on the full
@@ -1108,7 +1116,7 @@ class Loop:
         info = {"n_images": len(sub.images) if sub is not None
                 else len(self.ds.fit_dev.images),
                 "of": len(self.ds.fit_dev.images),
-                "fit_dev_micro_f_beta": setting["fit_dev_micro_f_beta"]}
+                "fit_dev_objective_f": setting["fit_dev_objective_f"]}
         if tiling and sub is not None:
             info["passed"] = _uses_tiling(setting)
             if setting.get("tiling_f"):
@@ -1135,7 +1143,8 @@ class Loop:
                    "fit_dev_cmp": cmp,
                    "note": f"prescreen: {', '.join(lost)} clearly lost on fit_dev under "
                            f"the current champion — on fit_dev {info['n_images']}/"
-                           f"{info['of']} images (candidate − champion) micro F(β) "
+                           f"{info['of']} images (candidate − champion) "
+                           f"{self.cfg.objective} F(β) "
                            f"{cmp['delta']:+.4f}, upper bound {cmp['ub']:+.4f} < 0, so "
                            "the full screen is skipped"}
             # If tiling was requested, that grid reached the (subset) screen — record
@@ -1221,7 +1230,7 @@ class Loop:
             if self._skip_same(c, entry, setting, materials, skipped):
                 return
         entry.update({"setting": setting,
-                      "fit_dev_micro_f_beta": setting["fit_dev_micro_f_beta"],
+                      "fit_dev_objective_f": setting["fit_dev_objective_f"],
                       "_materials": materials})
         cmp = self._fit_dev_cmp(setting)   # served channel — the ledger's near-miss/loss verdict
         if cmp is not None:
@@ -1332,14 +1341,14 @@ class Loop:
                     "eval": ev, "weights": None, "adapt_root": None,
                     "adapt_lambda": None, "rescorer_path": None}
         decision = {"round": 0, "kind": "baseline", "adopted": True,
-                    "id": "baseline", "micro_f_beta": ev["micro_f_beta"],
+                    "id": "baseline", "objective_f": ev["objective_f"],
                     "tau_test": ev["tau_test"]}
         _write(rd / "eval.json", ev)
         _write(rd / "decision.json", decision)
         self._save_champion(champion)
         self._append_history({
             "round": 0,
-            "champion": _champion_summary(champion),
+            "champion": self._summary(champion),
             "candidates": [], "decision": decision})
         return champion
 
@@ -1418,18 +1427,18 @@ class Loop:
             _write(rd / "decision.json", decision)
             self._append_history({
                 "round": r,
-                "champion": _champion_summary(champion),
+                "champion": self._summary(champion),
                 "candidates": skipped, "decision": decision})
             return decision, champion
 
         _write(rd / "screen.json",
-               [{k: c[k] for k in ("id", "axes", "fit_dev_micro_f_beta")}
+               [{k: c[k] for k in ("id", "axes", "fit_dev_objective_f")}
                 for c in screened])
         # keep records too — re-judging past runs after changing gate criteria
         # (one/two-sided, alpha, margin) needs more than the champion's records.
         _write(rd / "eval.json",
                [{"id": c["id"], "axes": c["axes"],
-                 "micro_f_beta": c["eval"]["micro_f_beta"],
+                 "objective_f": c["eval"]["objective_f"],
                  "tau_test": c["eval"]["tau_test"], "gate": c["gate"],
                  "records": c["eval"]["records"]}
                 for c in evaluated])
@@ -1442,7 +1451,7 @@ class Loop:
             "round": r, "adopted": winner is not None,
             "id": winner["id"] if winner else None,
             "screened": [c["id"] for c in screened],
-            "evaluated": {c["id"]: {"micro_f_beta": c["eval"]["micro_f_beta"],
+            "evaluated": {c["id"]: {"objective_f": c["eval"]["objective_f"],
                                     "gate": {k: c["gate"][k] for k in
                                              ("delta", "lo", "hi", "adopted")}}
                           for c in evaluated},
@@ -1490,7 +1499,7 @@ class Loop:
                         "adapt_lambda": adapt_lambda,
                         "rescorer_path": winner.get("rescorer_path")}
             self._save_champion(champion)
-            decision["micro_f_beta"] = winner["eval"]["micro_f_beta"]
+            decision["objective_f"] = winner["eval"]["objective_f"]
         # Bring the detector to the final champion's state. Detector-state
         # candidates swap it in turn, so the last candidate's state is not
         # necessarily the winner's — a tune winner may have been unloaded before
@@ -1499,10 +1508,10 @@ class Loop:
         _write(rd / "decision.json", decision)
         self._append_history({
             "round": r,
-            "champion": _champion_summary(champion),
+            "champion": self._summary(champion),
             "candidates": ([{k: c[k] for k in ("id", "axes")}
                             | {"adopted": bool(winner and c["id"] == winner["id"]),
-                               "fit_dev_micro_f_beta": c["fit_dev_micro_f_beta"]}
+                               "fit_dev_objective_f": c["fit_dev_objective_f"]}
                             | _tiling_record(c) | _neg_eta_record(c) | _requested(c)
                             | ({"prescreen": c["prescreen"]} if c.get("prescreen") else {})
                             | _ledger_record(c)
@@ -1531,7 +1540,7 @@ class Loop:
                     min_delta=self.cfg.gate.min_delta,
                     n_boot=self.cfg.gate.bootstrap, seed=self.cfg.run_seed,
                     alpha=1.0 - self.cfg.gate.confidence,
-                    beta=self.cfg.beta)
+                    beta=self.cfg.beta, objective=self.cfg.objective)
 
     def _arm_skip(self, row: dict) -> bool:
         """The pre-holdout fit_dev verdict for the tune and classifier arms — the
@@ -1543,7 +1552,7 @@ class Loop:
         the row and True is returned."""
         if not self.cfg.screen.skip_fit_dev_losers:
             return False
-        why = _fit_dev_skip(row)
+        why = _fit_dev_skip(row, self.cfg.objective)
         if why is None:
             return False
         row.update(why)
@@ -1656,7 +1665,8 @@ class Loop:
             _close_wall(entry["_wall"], t0, skipped[n_skip:])
 
         top = _holdout_pick(screened, self.cfg.screen.top_k,
-                            skip=self.cfg.screen.skip_fit_dev_losers)
+                            skip=self.cfg.screen.skip_fit_dev_losers,
+                            objective=self.cfg.objective)
         evaluated = acc.evaluated
         _gate = lambda ev: self._gate(champion, ev)  # noqa: E731
 
@@ -1719,13 +1729,13 @@ class Loop:
             _close_wall(wall, t0, ())
             entry = {**c, "materials_dir": str(mat_dir),
                      "setting": res["setting"],
-                     "fit_dev_micro_f_beta": max((g["f_beta"] for g in res["grid"]),
+                     "fit_dev_objective_f": max((g["f_beta"] for g in res["grid"]),
                                              default=0.0),
                      "tune": res["decision"]}
             _relabel_unused(entry)
             row = ({k: entry[k] for k in
                     ("id", "axes", "materials_dir", "setting",
-                     "fit_dev_micro_f_beta")} | {"tune": res["decision"]}
+                     "fit_dev_objective_f")} | {"tune": res["decision"]}
                    | _requested(entry) | _unused_record(entry)
                    | _reask_record(entry) | _ledger_record(entry)
                    | _source_record(entry) | {"_wall": wall})
@@ -1751,8 +1761,8 @@ class Loop:
             # refit rescorer) — the same as ordinary candidates. The arm grid's
             # best stays in the tune decision's grid
             entry["setting"] = row["setting"] = setting
-            entry["fit_dev_micro_f_beta"] = row["fit_dev_micro_f_beta"] = \
-                setting["fit_dev_micro_f_beta"]
+            entry["fit_dev_objective_f"] = row["fit_dev_objective_f"] = \
+                setting["fit_dev_objective_f"]
             row.update(_rescorer_record(entry))
             row.update(_cmp_of(self._fit_dev_cmp(setting)))
             if self._arm_skip(row):
@@ -1815,13 +1825,13 @@ class Loop:
             _close_wall(wall, t0, ())
             entry = {**c, "materials_dir": str(mat_dir),
                      "setting": res["setting"],
-                     "fit_dev_micro_f_beta":
-                         res["setting"]["fit_dev_micro_f_beta"],
+                     "fit_dev_objective_f":
+                         res["setting"]["fit_dev_objective_f"],
                      "crop_classifier": res["decision"]}
             _relabel_unused(entry)
             row = ({k: entry[k] for k in
                     ("id", "axes", "materials_dir", "setting",
-                     "fit_dev_micro_f_beta")}
+                     "fit_dev_objective_f")}
                    | {"crop_classifier": res["decision"]}
                    | _requested(entry) | _unused_record(entry)
                    | _reask_record(entry) | _ledger_record(entry)
@@ -1846,8 +1856,8 @@ class Loop:
             # fit_dev — as for tune. The λ grid values (before the refit) stay in
             # the classifier decision's grid
             entry["setting"] = row["setting"] = setting
-            entry["fit_dev_micro_f_beta"] = row["fit_dev_micro_f_beta"] = \
-                setting["fit_dev_micro_f_beta"]
+            entry["fit_dev_objective_f"] = row["fit_dev_objective_f"] = \
+                setting["fit_dev_objective_f"]
             row.update(_cmp_of(self._fit_dev_cmp(setting)) | _rescorer_record(entry))
             if self._arm_skip(row):
                 continue
@@ -1892,6 +1902,7 @@ def run_rounds(dataset_root, *, out_dir, planner: str = "deterministic",
     with gateway.pass_cache():
         history = loop._read_history() if resume else []
         if history:
+            _check_resume_scoring(history, loop.cfg)
             champion = loop._load_champion()
             loop._restore_detector_state(champion)
             start = history[-1]["round"] + 1
@@ -1931,7 +1942,7 @@ def run_rounds(dataset_root, *, out_dir, planner: str = "deterministic",
     _write(loop.out_dir / "run_summary.json", {
         "stopped": result.stopped,
         # whether holdout was valid or test as a stand-in — in the latter case
-        # there is no sealed split and this run's micro_f_beta is optimistically
+        # there is no sealed split and this run's objective_f is optimistically
         # biased. Reporters must check this to avoid mixing both in one table (see core.data).
         "holdout_split": loop.ds.holdout_split,
         # whether the training material (tune, rescorer, classifier) was a
@@ -1942,7 +1953,8 @@ def run_rounds(dataset_root, *, out_dir, planner: str = "deterministic",
         "adopted_rounds": sum(1 for e in history if e["round"] > 0
                               and (e.get("decision") or {}).get("adopted")),
         "champion": {"id": champion.get("id"), "axes": champion.get("axes"),
-                     "micro_f_beta": (champion.get("eval") or {}).get("micro_f_beta")},
+                     "objective": loop.cfg.objective,
+                     "objective_f": (champion.get("eval") or {}).get("objective_f")},
         "final_diagnosis": final_diag,
         # rounds where the LLM planner fell back to deterministic — should be empty
         "planner_fallbacks": _planner_fallbacks(loop.out_dir),
@@ -2041,14 +2053,62 @@ def setting_forwards(setting: dict) -> int:
     return total or 1
 
 
-def _champion_summary(champion: dict) -> dict:
-    """The champion summary in a history row — with its serving cost (forwards_per_image)."""
-    return {"axes": champion["axes"], "round": champion["round"],
-            "id": champion["id"], "micro_f_beta": champion["eval"]["micro_f_beta"],
-            "fit_dev_micro_f_beta": champion["setting"]["fit_dev_micro_f_beta"],
-            "forwards_per_image": setting_forwards(champion["setting"])} \
-        | ({"classifier_lambda": champion["adapt_lambda"]}
-           if champion.get("adapt_lambda") is not None else {})
+def class_labels(ontology) -> list[str]:
+    """One label per class, in ontology order — the class name, or `name#id` when
+    several classes share the name (duplicate classes are told apart by id)."""
+    names = [c.name for c in ontology.classes]
+    return [c.name if names.count(c.name) == 1 else f"{c.name}#{c.id}"
+            for c in ontology.classes]
+
+
+def _champion_summary(champion: dict, class_names: list[str] | None = None,
+                      beta: float = 1.0, objective: str = "micro") -> dict:
+    """The champion summary in a history row — with its serving cost
+    (forwards_per_image) and the run's decision metric and β (a resume checks them).
+
+    The fit_dev decision metric (`fit_dev_objective_f`) is what the planner measures
+    a tiling candidate's gain against (planner.llm _compact_history). Given
+    class_names (ontology order — the class order of fit_dev_counts; unique labels,
+    class_labels), per-class fit_dev
+    F(β) is kept too (`fit_dev_class_f` — the macro planner sees which classes pull
+    the mean down)."""
+    out = {"axes": champion["axes"], "round": champion["round"],
+           "id": champion["id"], "objective": objective, "beta": float(beta),
+           "objective_f": champion["eval"]["objective_f"],
+           "fit_dev_objective_f": champion["setting"]["fit_dev_objective_f"],
+           "forwards_per_image": setting_forwards(champion["setting"])}
+    counts = champion["setting"].get("fit_dev_counts")
+    if class_names and counts:
+        per = [[sum(img[k][j] for img in counts) for j in range(3)]
+               for k in range(len(counts[0]))]
+        if len(per) == len(class_names):
+            # only the classes in the macro mean (with a ground truth or a detection)
+            out["fit_dev_class_f"] = {name: round(float(metrics.prf(*row, beta)["f_beta"]), 4)
+                                      for name, row in zip(class_names, per) if sum(row) > 0}
+    if champion.get("adapt_lambda") is not None:
+        out["classifier_lambda"] = champion["adapt_lambda"]
+    return out
+
+
+def _check_resume_scoring(history: list[dict], cfg) -> None:
+    """A run's rounds must be compared on one metric and one β (gate, ledger,
+    trajectory) — the record is the last champion summary whose objective is
+    micro|macro. Without it the run cannot be resumed; with another objective or β
+    it is refused."""
+    last = next((e.get("champion") or {} for e in reversed(history)
+                 if (e.get("champion") or {}).get("objective") in ("micro", "macro")), {})
+    recorded = last.get("objective")
+    if recorded is None or last.get("beta") is None:
+        raise ValueError("resume: this run's history records no objective and beta — the "
+                         "rounds' metric is unknown, so it cannot be resumed; start a new run")
+    if recorded != cfg.objective:
+        raise ValueError(f"resume: this run was scored with objective={recorded} — it "
+                         f"cannot continue with objective={cfg.objective}; resume with the "
+                         "same objective or start a new run")
+    if abs(float(last["beta"]) - cfg.beta) > 1e-9:
+        raise ValueError(f"resume: this run was scored with beta={float(last['beta']):g} — "
+                         f"it cannot continue with beta={cfg.beta:g}; resume with the same "
+                         "beta or start a new run")
 
 
 def _uses_tiling(setting: dict) -> bool:
@@ -2277,14 +2337,14 @@ def _noop_only(proposal: dict) -> bool:
 FIT_DEV_SKIPS = ("fit_dev_lost", "fit_dev_identical")
 
 
-def _fit_dev_skip(c: dict) -> dict | None:
+def _fit_dev_skip(c: dict, objective: str = "micro") -> dict | None:
     """The pre-holdout fit_dev verdict — {skipped, note} for a candidate not to
     send, otherwise None.
 
     Reads only fit_dev_cmp (per-image fit_dev rows counted at screen thresholds
     — holdout plays no part).
     (1) every per-image row equals the champion's (identical) — fit_dev_identical.
-    (2) the bootstrap upper bound of (candidate − champion) micro F(β) < 0 —
+    (2) the bootstrap upper bound of (candidate − champion) decision-metric F(β) < 0 —
     fit_dev_lost.
     Without comparison rows (no champion rows etc.) nothing is filtered."""
     cmp = c.get("fit_dev_cmp")
@@ -2297,12 +2357,13 @@ def _fit_dev_skip(c: dict) -> dict | None:
     if cmp["ub"] < 0:
         return {"skipped": "fit_dev_lost",
                 "note": f"clearly lost to the champion on fit_dev — (candidate − "
-                        f"champion) micro F(β) {cmp['delta']:+.4f}, upper bound "
+                        f"champion) {objective} F(β) {cmp['delta']:+.4f}, upper bound "
                         f"{cmp['ub']:+.4f} < 0, so holdout evaluation is skipped"}
     return None
 
 
-def _holdout_pick(screened: list[dict], top_k: int, *, skip: bool) -> list[dict]:
+def _holdout_pick(screened: list[dict], top_k: int, *, skip: bool,
+                  objective: str = "micro") -> list[dict]:
     """Candidates to send to the holdout gate — the top top_k by fit_dev score.
 
     With skip, candidates that clearly lost on fit_dev or equal the champion
@@ -2311,12 +2372,12 @@ def _holdout_pick(screened: list[dict], top_k: int, *, skip: bool) -> list[dict]
     dropped candidate did not use goes to the next one. Every screened candidate
     gets the same verdict regardless of rank (so the record does not depend on
     rank)."""
-    ranked = sorted(screened, key=lambda c: -c["fit_dev_micro_f_beta"])
+    ranked = sorted(screened, key=lambda c: -c["fit_dev_objective_f"])
     if not skip:
         return ranked[:top_k]
     out = []
     for c in ranked:
-        why = _fit_dev_skip(c)
+        why = _fit_dev_skip(c, objective)
         if why is not None:
             c.update(why)
             log.info("candidate %s: %s", c["id"], why["note"])

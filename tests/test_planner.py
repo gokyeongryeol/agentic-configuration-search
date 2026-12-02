@@ -384,27 +384,27 @@ def test_compact_history_carries_rejection_magnitude():
 
     entry = {
         "round": 3,
-        "champion": {"axes": dict(BASELINE), "micro_f_beta": 0.7},
+        "champion": {"axes": dict(BASELINE), "objective_f": 0.7},
         "candidates": [
             {"id": "near", "axes": {"alias": "vlm"}, "adopted": False,
-             "fit_dev_micro_f_beta": 0.72},
+             "fit_dev_objective_f": 0.72},
             {"id": "arm", "axes": {"tune": True}, "skipped": "tune_gate",
              "note": "best candidate fit_dev ΔF(β) +0.0020 ≤ margin 0.01",
              "arm_gate": {"delta": 0.002, "margin": 0.01}},
         ],
         "decision": {"adopted": False, "id": None, "evaluated": {
-            "near": {"micro_f_beta": 0.705,
+            "near": {"objective_f": 0.705,
                      "gate": {"delta": 0.005, "lo": -0.001, "hi": 0.011,
                               "adopted": False}}}},
     }
     near, arm = _compact_history([entry])[0]["candidates"]
-    assert near["held_out_micro_f_beta"] == 0.705
+    assert near["held_out_micro_f"] == 0.705
     assert near["gate_delta"] == 0.005 and near["gate_ci_lo"] == -0.001
-    assert near["fit_dev_micro_f_beta"] == 0.72
+    assert near["fit_dev_micro_f"] == 0.72
     assert "note" not in arm
     assert arm["reason"] == ("tune arm gate failed: best fit_dev delta "
                              "+0.0020 <= margin 0.01")
-    assert "held_out_micro_f_beta" not in arm        # absent for a candidate that never reached holdout
+    assert "held_out_micro_f" not in arm        # absent for a candidate that never reached holdout
 
 
 def test_compact_payloads_round_floats_to_4dp():
@@ -415,19 +415,19 @@ def test_compact_payloads_round_floats_to_4dp():
 
     entry = {"round": 1,
              "champion": {"axes": dict(BASELINE),
-                          "micro_f_beta": 0.9685230024213075},
+                          "objective_f": 0.9685230024213075},
              "candidates": [{"id": "c", "axes": {"alias": "vlm"},
                              "adopted": False,
-                             "fit_dev_micro_f_beta": 0.7123456789}],
+                             "fit_dev_objective_f": 0.7123456789}],
              "decision": {"adopted": False, "id": None, "evaluated": {
-                 "c": {"micro_f_beta": 0.7049999999,
+                 "c": {"objective_f": 0.7049999999,
                        "gate": {"delta": 0.0049123, "lo": -0.00123456,
                                 "hi": 0.011, "adopted": False}}}}}
     h = _compact_history([entry])[0]
-    assert h["champion_micro_f_beta"] == 0.9685
+    assert h["champion_micro_f"] == 0.9685
     row = h["candidates"][0]
-    assert row["fit_dev_micro_f_beta"] == 0.7123
-    assert row["held_out_micro_f_beta"] == 0.705
+    assert row["fit_dev_micro_f"] == 0.7123
+    assert row["held_out_micro_f"] == 0.705
     assert row["gate_delta"] == 0.0049 and row["gate_ci_lo"] == -0.0012
 
     diag = {"train": {"n_images": 10, "summary": {"fp": {"background": 1}},
@@ -504,7 +504,7 @@ def test_deterministic_ids_are_folder_safe():
 def test_prompt_has_no_rebuild_hint(tmp_path):
     """With no drops, the prompt has no rebuild-nudge block either."""
     champ = validate_axes({**BASELINE, "crop_classifier": True})
-    history = [{"round": 2, "champion": {"axes": champ, "micro_f_beta": 0.5},
+    history = [{"round": 2, "champion": {"axes": champ, "objective_f": 0.5},
                 "candidates": [],
                 "decision": {"adopted": True, "rescorer_identity": True}}]
     seen = {}
@@ -556,14 +556,14 @@ def test_prompt_lists_tried_combinations(tmp_path):
     champ = validate_axes({**BASELINE, "rescorer": True})
     history = [
         {"round": 0, "champion": {"axes": dict(BASELINE), "round": 0,
-                                  "micro_f_beta": 0.4}, "candidates": []},
-        {"round": 1, "champion": {"axes": champ, "round": 1, "micro_f_beta": 0.5},
+                                  "objective_f": 0.4}, "candidates": []},
+        {"round": 1, "champion": {"axes": champ, "round": 1, "objective_f": 0.5},
          "candidates": [{"id": "a", "axes": champ, "adopted": True},
                         {"id": "b", "axes": validate_axes({"tiling": 2})},
                         {"id": "t", "axes": validate_axes({"text_negatives":
                                                            "fp_crop"})}],
          "decision": {"adopted": True, "id": "a"}},
-        {"round": 2, "champion": {"axes": champ, "round": 1, "micro_f_beta": 0.5},
+        {"round": 2, "champion": {"axes": champ, "round": 1, "objective_f": 0.5},
          "candidates": [{"id": "c", "axes": validate_axes(
              {"rescorer": True, "alias": "vlm"})}],
          "decision": {"adopted": False}},
@@ -767,7 +767,7 @@ def test_compact_history_carries_tiling_used():
     from agentic_configuration_search.planner.llm import _compact_history
 
     champ = validate_axes({})
-    hist = [{"round": 1, "champion": {"axes": champ, "micro_f_beta": 0.5},
+    hist = [{"round": 1, "champion": {"axes": champ, "objective_f": 0.5},
              "candidates": [{"id": "t", "axes": validate_axes({"tiling": 3}),
                              "adopted": False, "tiling_used": False}],
              "decision": {"adopted": False}}]
@@ -1220,9 +1220,9 @@ def test_tried_combos_name_the_champion_itself_first(tmp_path):
 
     champ = validate_axes({"exemplar": "fn_arm", "exemplar_base_k": 8})
     history = [
-        {"round": 0, "champion": {"axes": champ, "round": 0, "micro_f_beta": 0.5},
+        {"round": 0, "champion": {"axes": champ, "round": 0, "objective_f": 0.5},
          "candidates": [], "decision": {"adopted": True, "id": "baseline"}},
-        {"round": 1, "champion": {"axes": champ, "round": 0, "micro_f_beta": 0.5},
+        {"round": 1, "champion": {"axes": champ, "round": 0, "objective_f": 0.5},
          "candidates": [{"id": "k4", "axes": validate_axes(
              {"exemplar": "fn_arm", "exemplar_base_k": 4})}],
          "decision": {"adopted": False}},

@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from agentic_configuration_search.core.metrics import bootstrap_ci, rank_auc, records_micro_f_beta
+from agentic_configuration_search.core.metrics import bootstrap_ci, rank_auc, records_objective_f
 
 
 def _rec(dets, gts):
@@ -19,7 +19,7 @@ MISS = ([60, 60, 80, 80], 0.9, 1)
 
 
 def _stat(records):
-    return records_micro_f_beta(records, [1], iou_thr=0.5)
+    return records_objective_f(records, [1], iou_thr=0.5)
 
 
 def test_identical_records_delta_zero_ci_contains_zero():

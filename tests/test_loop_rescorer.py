@@ -98,13 +98,13 @@ def test_rescorer_candidate_adopted_end_to_end(root, tmp_path, monkeypatch):
     result = run_rounds(root, out_dir=out, planner="deterministic", rounds=2,
                         cfg=_cfg(root), **_fakes())
 
-    base_micro = result.decisions[0]["micro_f_beta"]
+    base_micro = result.decisions[0]["objective_f"]
     assert base_micro < 0.75                              # scores alone cannot separate them
     r1 = result.decisions[1]
     assert r1["adopted"] is True, r1
     assert result.champion["axes"]["rescorer"] is True
     # per-class α — only classes with proven gain are calibrated, so the improvement is partial
-    assert result.champion["eval"]["micro_f_beta"] > base_micro + 0.1
+    assert result.champion["eval"]["objective_f"] > base_micro + 0.1
     # tau_test (legacy name; estimated on holdout) was re-estimated on the calibrated channel
     assert set(result.champion["eval"]["tau_test"]) == {1, 2}
     # rescorer artifact is attached to the champion and loadable

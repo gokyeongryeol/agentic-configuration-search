@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from agentic_configuration_search.core import metrics
-from agentic_configuration_search.eval.evaluate import gate, micro_f_beta_stat
+from agentic_configuration_search.eval.evaluate import gate, objective_stat
 
 
 def _records(rng, n_images, cats, *, tie_decimals=None):
@@ -44,22 +44,23 @@ def _records(rng, n_images, cats, *, tie_decimals=None):
     return recs
 
 
-def _old_gate_ci(a, b, cats, iou, beta, n_boot, seed, alpha):
-    """The gate before the change — re-matches the records on every resample."""
-    return metrics.bootstrap_ci(a, b, micro_f_beta_stat(cats, iou, beta), n_boot=n_boot,
-                                seed=seed, alpha=alpha, tail="lower")
+def _old_gate_ci(a, b, cats, iou, beta, n_boot, seed, alpha, objective="micro"):
+    """Re-matching the records on every resample — the equivalence reference for the gate."""
+    return metrics.bootstrap_ci(a, b, objective_stat(cats, iou, beta, objective),
+                                n_boot=n_boot, seed=seed, alpha=alpha, tail="lower")
 
 
+@pytest.mark.parametrize("objective", metrics.OBJECTIVES)
 @pytest.mark.parametrize("seed", range(6))
-def test_gate_equals_rematching_bootstrap(seed):
+def test_gate_equals_rematching_bootstrap(seed, objective):
     rng = np.random.default_rng(seed)
     cats = [1, 2, 3]
     a = _records(rng, 25, cats, tie_decimals=1 if seed % 2 else None)
     b = _records(np.random.default_rng(seed + 100), 25, cats)
     for beta in (1.0, 2.0):
-        old = _old_gate_ci(a, b, cats, 0.5, beta, 300, seed, 0.1)
+        old = _old_gate_ci(a, b, cats, 0.5, beta, 300, seed, 0.1, objective)
         new = gate(a, b, cat_ids=cats, iou_thr=0.5, margin=0.0, n_boot=300, seed=seed,
-                   alpha=0.1, beta=beta)
+                   alpha=0.1, beta=beta, objective=objective)
         assert (new["delta"], new["lo"], new["hi"], new["n_images"]) == \
             (old["delta"], old["lo"], old["hi"], old["n_images"])
 
@@ -73,17 +74,19 @@ def test_gate_with_identical_records_and_empty_images():
     assert new["lo"] == old["lo"]
 
 
-def test_image_counts_are_micro_totals():
+def test_image_class_counts_are_per_class_totals():
     rng = np.random.default_rng(3)
     recs = _records(rng, 15, [1, 2])
-    rows = metrics.image_counts(recs, [1, 2], 0.5)
-    assert rows.shape == (15, 3) and rows.dtype.kind == "i"
+    rows = metrics.image_class_counts(recs, [1, 2], 0.5)
+    assert rows.shape == (15, 2, 3) and rows.dtype.kind == "i"
     for rec, row in zip(recs, rows):
-        p = [metrics.class_prf_at([rec], c, 0.0, 0.5) for c in (1, 2)]
-        assert list(row) == [sum(x["tp"] for x in p), sum(x["fp"] for x in p),
-                             sum(x["fn"] for x in p)]
-    assert metrics.micro_f_counts(rows) == metrics.records_micro_f_beta(recs, [1, 2], 0.5)
-    assert metrics.micro_f_counts(rows[:0]) == 0.0
+        for k, c in enumerate((1, 2)):
+            p = metrics.class_prf_at([rec], c, 0.0, 0.5)
+            assert list(row[k]) == [p["tp"], p["fp"], p["fn"]]
+    for obj in metrics.OBJECTIVES:
+        assert metrics.objective_f_counts(rows, objective=obj) == \
+            metrics.records_objective_f(recs, [1, 2], 0.5, objective=obj)
+        assert metrics.objective_f_counts(rows[:0], objective=obj) == 0.0
 
 
 def _old_estimate(per_image, category_id, *, floor, max_candidates, iou_thr, beta=1.0,
@@ -120,13 +123,13 @@ def test_threshold_search_equals_rematching(seed):
                 _old_estimate(recs, cid, **kw)
 
 
-def test_duplicate_category_ids_count_once_like_before():
-    """records_micro_f_beta groups by class id (dict), counting a duplicate id once —
-    the count rows must do the same so the gate result does not change."""
+def test_duplicate_category_ids_count_once():
+    """The decision metric groups by class id, counting a duplicate id once — the
+    count rows must do the same so the gate result does not change."""
     rng = np.random.default_rng(11)
     a, b = _records(rng, 20, [1, 2]), _records(np.random.default_rng(12), 20, [1, 2])
     old = _old_gate_ci(a, b, [1, 1, 2], 0.5, 1.0, 200, 3, 0.1)
     new = gate(a, b, cat_ids=[1, 1, 2], iou_thr=0.5, margin=0.0, n_boot=200, seed=3,
                alpha=0.1)
     assert (new["delta"], new["lo"]) == (old["delta"], old["lo"])
-    assert (metrics.image_counts(a, [1, 1, 2], 0.5) == metrics.image_counts(a, [1, 2], 0.5)).all()
+    assert (metrics.image_class_counts(a, [1, 1, 2], 0.5) == metrics.image_class_counts(a, [1, 2], 0.5)).all()

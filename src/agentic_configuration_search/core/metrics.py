@@ -87,28 +87,14 @@ def match_greedy(pred_boxes: np.ndarray, pred_scores: np.ndarray,
 
 def prf(tp: int, fp: int, fn: int, beta: float = 1.0) -> dict:
     """The "f_beta" field is the F-beta set by beta (beta>1 weights recall, beta<1
-    precision; beta=1 is F1). Threshold estimation, micro and the gate all read
-    this key, so the metric changes through the single beta argument."""
+    precision; beta=1 is F1). Threshold estimation, the decision metric and the
+    gate all read this key, so the metric changes through the single beta argument."""
     precision = tp / max(tp + fp, 1)
     recall = tp / max(tp + fn, 1)
     b2 = float(beta) ** 2
     denom = b2 * precision + recall
     f1 = 0.0 if denom == 0 else (1 + b2) * precision * recall / denom
     return {"precision": precision, "recall": recall, "f_beta": f1, "tp": tp, "fp": fp, "fn": fn}
-
-
-def micro_f_beta(per_class_prf: dict, beta: float = 1.0) -> float:
-    """F(-beta) over TP/FP/FN summed across all classes — the adoption gate's metric.
-
-    Not macro (mean of per-class F1): a single rare class swings the total and
-    inflates variance. Micro corresponds directly to "overall label quality".
-    """
-    if not per_class_prf:
-        return 0.0
-    tp = sum(v["tp"] for v in per_class_prf.values())
-    fp = sum(v["fp"] for v in per_class_prf.values())
-    fn = sum(v["fn"] for v in per_class_prf.values())
-    return prf(tp, fp, fn, beta)["f_beta"]
 
 
 # --------------------------------------------------- F1-max threshold
@@ -224,7 +210,7 @@ def estimate_f_beta_threshold(per_image: list[dict], category_id: int, *,
 
     A class whose F(beta) never exceeds 0 at any candidate only gets a warning
     and its threshold is left unchanged. Whether to turn a class off is decided
-    on micro F(beta) (refine_micro_thresholds).
+    by the refinement that follows the decision metric (eval.evaluate.refine_thresholds).
     """
     scores = sorted({float(d["score"]) for rec in per_image for d in rec["detections"]
                      if d["category_id"] == category_id})
@@ -283,7 +269,7 @@ def refine_micro_thresholds(per_image: list[dict], thresholds: dict[int, float],
     A class of category_ids that is not in `thresholds` enters micro at its floor
     (no τ). A class moves only when micro F rises by more than `min_gain` (so it
     does not wander inside a tie). Matching is _class_match_table — the same
-    greedy matching as records_micro_f_beta.
+    greedy matching as records_objective_f.
     """
     b2 = float(beta) ** 2
     tables = {int(c): _class_match_table(per_image, int(c), iou_thr) for c in category_ids}
@@ -323,6 +309,20 @@ def refine_micro_thresholds(per_image: list[dict], thresholds: dict[int, float],
         if not moved:
             break
     return tau
+
+
+def refine_macro_thresholds(per_image: list[dict], thresholds: dict[int, float], *,
+                            iou_thr: float, beta: float = 1.0) -> dict[int, float]:
+    """Refinement for macro F(β) — the per-class F(β)-max τ stays (macro is the mean
+    of per-class F, so maximizing each τ on its own is already optimal), and only a
+    class with F = 0 at that τ is turned off (OFF_THRESHOLD). Turning off a class that
+    has ground truth but is never hit keeps macro the same and drops its FPs; turning
+    off a class with only false detections removes it from the mean and raises macro."""
+    out = {int(c): float(t) for c, t in thresholds.items()}
+    for c, t in out.items():
+        if class_prf_at(per_image, c, t, iou_thr, beta)["f_beta"] <= 0.0:
+            out[c] = OFF_THRESHOLD
+    return out
 
 
 def brier(prob, label) -> float:
@@ -409,34 +409,62 @@ def coco_map(per_image: list[dict], category_ids: list[int], id_to_name: dict[in
 
 # --------------------------------------------- paired bootstrap CI / rank AUC
 
-def image_counts(per_image: list[dict], category_ids: list[int],
-                 iou_thr: float) -> np.ndarray:
-    """(tp, fp, fn) per image, summed over every class — for records whose
-    thresholds are already applied (threshold 0).
+# The decision metric (config `objective`) — micro sums (tp, fp, fn) over every class
+# into one F(β); macro is the mean of per-class F(β). The macro mean covers only the
+# classes with a ground truth or a detection (with neither, F is undefined); a class
+# with only false detections enters it with F = 0.
+OBJECTIVES = ("micro", "macro")
 
-    micro F(β) is set by the sum of these rows (micro_f_counts) — counted once
-    so the bootstrap does not re-match on every resample (eval.evaluate.gate)."""
-    rows = np.zeros((len(per_image), 3), dtype=np.int64)
-    cids = list(dict.fromkeys(category_ids))   # duplicate ids once — like records_micro_f_beta
+
+def _check_objective(objective: str) -> None:
+    if objective not in OBJECTIVES:
+        raise ValueError(f"objective: {'|'.join(OBJECTIVES)} ({objective!r})")
+
+
+def objective_f_from_classes(class_counts, beta: float = 1.0,
+                             objective: str = "micro") -> float:
+    """Per-class (tp, fp, fn) matrix (K×3) → the decision metric F(β)."""
+    _check_objective(objective)
+    c = np.asarray(class_counts, dtype=float).reshape(-1, 3)
+    if objective == "micro":
+        tp, fp, fn = c.sum(axis=0) if len(c) else (0.0, 0.0, 0.0)
+        return float(prf(tp, fp, fn, beta)["f_beta"])
+    present = c[c.sum(axis=1) > 0]
+    if not len(present):
+        return 0.0
+    return float(np.mean([prf(tp, fp, fn, beta)["f_beta"] for tp, fp, fn in present]))
+
+
+def records_objective_f(per_image: list[dict], category_ids: list[int], iou_thr: float,
+                        beta: float = 1.0, objective: str = "micro") -> float:
+    """Thresholded per_image records → the decision metric F(β). Duplicate ids count once."""
+    _check_objective(objective)
+    cids = list(dict.fromkeys(category_ids))
+    counts = [[(p := class_prf_at(per_image, cid, 0.0, iou_thr))["tp"], p["fp"], p["fn"]]
+              for cid in cids]
+    return objective_f_from_classes(counts, beta, objective)
+
+
+def image_class_counts(per_image: list[dict], category_ids: list[int],
+                       iou_thr: float) -> np.ndarray:
+    """Image × class (tp, fp, fn) — for records whose thresholds are already applied
+    (threshold 0). The decision metric is set by the image sum of this array
+    (objective_f_counts) — counted once so the bootstrap does not re-match on every
+    resample (eval.evaluate.gate)."""
+    cids = list(dict.fromkeys(category_ids))
+    rows = np.zeros((len(per_image), len(cids), 3), dtype=np.int64)
     for i, rec in enumerate(per_image):
-        for cid in cids:
-            rows[i] += _class_counts([rec], cid, 0.0, iou_thr)
+        for k, cid in enumerate(cids):
+            rows[i, k] = _class_counts([rec], cid, 0.0, iou_thr)
     return rows
 
 
-def micro_f_counts(rows, beta: float = 1.0) -> float:
-    """micro F(β) of image_counts rows — the same value as records_micro_f_beta (integer sums)."""
-    if not len(rows):
+def objective_f_counts(rows, beta: float = 1.0, objective: str = "micro") -> float:
+    """The decision metric F(β) of image_class_counts rows (image × class × 3)."""
+    a = np.asarray(rows, dtype=float)
+    if not a.size:
         return 0.0
-    tp, fp, fn = (int(v) for v in np.asarray(rows).sum(axis=0))
-    return prf(tp, fp, fn, beta)["f_beta"]
-
-
-def records_micro_f_beta(per_image: list[dict], category_ids: list[int],
-                     iou_thr: float, beta: float = 1.0) -> float:
-    """per_image records -> micro F(-beta). Used as a `bootstrap_ci` stat_fn."""
-    per_class = {cid: class_prf_at(per_image, cid, 0.0, iou_thr) for cid in category_ids}
-    return micro_f_beta(per_class, beta)
+    return objective_f_from_classes(a.reshape(len(a), -1, 3).sum(axis=0), beta, objective)
 
 
 def bootstrap_ci(records_a: list[dict], records_b: list[dict], stat_fn, *,
@@ -474,7 +502,7 @@ def bootstrap_ci(records_a: list[dict], records_b: list[dict], stat_fn, *,
     paired_arrays = isinstance(records_a, np.ndarray) and isinstance(records_b, np.ndarray)
     for b in range(n_boot):
         idx = rng.integers(0, n, size=n)
-        if paired_arrays:          # count rows (image_counts) — indexing is cheaper than rebuilding lists
+        if paired_arrays:          # count rows (image_class_counts) — indexing is cheaper than rebuilding lists
             sample_a, sample_b = records_a[idx], records_b[idx]
         else:
             sample_a = [records_a[i] for i in idx]
@@ -548,7 +576,7 @@ def classify_errors(per_image: list[dict], per_class_threshold: dict[int, float]
     floor_detections (full record: per-rec detections in the same image order as
     per_image) is passed separately. If None, below_threshold folds into missed.
 
-    Every GT of a class with τ_c > 1 (a class refine_micro_thresholds turned off,
+    Every GT of a class with τ_c > 1 (a class the τ refinement turned off,
     OFF_THRESHOLD) is class_off — the class is left out of the results, so even a
     detection below the threshold does not make it below_threshold. Whether the
     object is small stays in `small` (small_miss — the planner's small-object miss

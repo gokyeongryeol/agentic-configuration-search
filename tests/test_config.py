@@ -155,3 +155,17 @@ def test_gate_and_classifier_margins_cannot_be_negative():
     for section in ("gate", "crop_classifier"):
         with pytest.raises(ConfigError, match=f"{section}.margin"):
             config_from_dict({"dataset": "x", section: {"margin": -0.01}})
+
+
+def test_objective_defaults_to_micro_and_rejects_unknown_values():
+    from agentic_configuration_search.config import ConfigError, config_from_dict
+    assert config_from_dict({"dataset": "x"}).objective == "micro"
+    assert config_from_dict({"dataset": "x", "objective": "macro"}).objective == "macro"
+    with pytest.raises(ConfigError, match="objective"):
+        config_from_dict({"dataset": "x", "objective": "weighted"})
+
+
+def test_objective_lists_agree():
+    from agentic_configuration_search import config
+    from agentic_configuration_search.core import metrics
+    assert config.OBJECTIVES == metrics.OBJECTIVES

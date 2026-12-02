@@ -323,7 +323,7 @@ def test_micro_refinement_turns_off_a_class_whose_fps_sink_micro_f():
     def micro(t):
         cut = [_rec([d for d in r["detections"] if d["score"] >= t[d["category_id"]]], r["gts"])
                for r in recs]
-        return metrics.records_micro_f_beta(cut, [1, 2], iou_thr=IOU)
+        return metrics.records_objective_f(cut, [1, 2], iou_thr=IOU)
     assert micro(tau) > micro(per_class) + 0.2
 
 
@@ -371,3 +371,59 @@ def test_class_off_misses_carry_whether_the_object_is_small():
     assert metrics.small_miss(out["fn"][0]) and not metrics.small_miss(out["fn"][1])
     assert metrics.small_miss({"kind": "missed_small"})
     assert not metrics.small_miss({"kind": "below_threshold"})
+
+
+def _two_class_records():
+    """Class 1: all 4 ground truths hit. Class 2: misses its 1 ground truth, 3 false detections."""
+    recs = []
+    for i in range(4):
+        recs.append({"width": 100, "height": 100,
+                     "detections": [{"box": [0, 0, 10, 10], "score": 0.9, "category_id": 1},
+                                    {"box": [50, 50, 60, 60], "score": 0.9,
+                                     "category_id": 2}] if i < 3 else
+                     [{"box": [0, 0, 10, 10], "score": 0.9, "category_id": 1}],
+                     "gts": [{"box": [0, 0, 10, 10], "category_id": 1}]
+                     + ([{"box": [80, 80, 90, 90], "category_id": 2}] if i == 3 else [])})
+    return recs
+
+
+def test_macro_averages_per_class_f_and_micro_pools_counts():
+    recs = _two_class_records()
+    micro = metrics.records_objective_f(recs, [1, 2], 0.5, objective="micro")
+    macro = metrics.records_objective_f(recs, [1, 2], 0.5, objective="macro")
+    assert micro == pytest.approx(2 * 4 / (2 * 4 + 3 + 1))        # tp 4, fp 3, fn 1
+    assert macro == pytest.approx((1.0 + 0.0) / 2)                 # class 1 F=1, class 2 F=0
+
+
+def test_macro_skips_classes_with_no_truth_and_no_detections():
+    recs = _two_class_records()
+    assert metrics.records_objective_f(recs, [1, 2, 7], 0.5, objective="macro") == \
+        pytest.approx(0.5)
+    with pytest.raises(ValueError):
+        metrics.records_objective_f(recs, [1, 2], 0.5, objective="weighted")
+
+
+def test_objective_from_image_class_counts_matches_records():
+    """The value from the bootstrap's image × class counts equals the one from records."""
+    recs = _two_class_records()
+    rows = metrics.image_class_counts(recs, [1, 2, 7], 0.5)
+    assert rows.shape == (4, 3, 3)
+    for obj in metrics.OBJECTIVES:
+        assert metrics.objective_f_counts(rows, objective=obj) == pytest.approx(
+            metrics.records_objective_f(recs, [1, 2, 7], 0.5, objective=obj))
+
+
+def test_macro_refinement_turns_off_only_classes_that_cannot_score():
+    """macro: a class with F > 0 keeps its per-class τ; a class with F = 0 at every τ
+    (ground truth it never hits, or only false detections) is turned off."""
+    recs = [_junk_class_image(i) for i in range(10)]
+    only_fp = [{**r, "detections": r["detections"] + [_d([0, 80, 10, 90], 0.5, 3)]}
+               for r in recs]                                # class 3: false detections only
+    th = {1: 0.5, 2: 0.2, 3: 0.4}
+    out = metrics.refine_macro_thresholds(only_fp, th, iou_thr=0.5)
+    assert out[1] == 0.5 and out[2] == 0.2 and out[3] == metrics.OFF_THRESHOLD
+    no_tp = [{**r, "detections": [d for d in r["detections"]
+                                  if not (d["category_id"] == 2 and d["box"][0] == 50)]}
+             for r in recs]
+    assert metrics.refine_macro_thresholds(no_tp, {1: 0.5, 2: 0.2},
+                                           iou_thr=0.5)[2] == metrics.OFF_THRESHOLD

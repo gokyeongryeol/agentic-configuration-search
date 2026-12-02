@@ -398,16 +398,16 @@ def test_rescored_screen_keeps_tiling_f(monkeypatch):
 
     monkeypatch.setattr(rescore, "rescored_split_score",
                         lambda *a, **k: {"per_class": {1: {"f_beta": 0.9}},
-                                         "micro_f_beta": 0.9})
+                                         "objective_f": 0.9})
     setting = {"configs": [], "per_class": {1: {"f_beta": 0.8}},
-               "fit_dev_micro_f_beta": 0.8, "modality_diagnostic": {},
+               "fit_dev_objective_f": 0.8, "modality_diagnostic": {},
                "tiling_f": {"tiled": 0.8, "untiled": 0.7, "gap_ub": 0.2}}
 
     class _Ds:
         fit_dev = None
     out = rescore.rescored_screen(None, _Ds(), setting, None, {})
     assert out["tiling_f"] == setting["tiling_f"]
-    assert out["fit_dev_micro_f_beta"] == 0.9
+    assert out["fit_dev_objective_f"] == 0.9
 
 
 def test_adopted_tiling_row_carries_tiling_f(big_root, tmp_path,  # noqa: F811

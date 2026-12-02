@@ -67,7 +67,7 @@ def test_text_only_candidate_rescues_all_classes(ds, monkeypatch):
     out = screen_candidate(CFG, object(), fit_dev, ds.ontology, Materials())
     assert set(out["per_class"]) == {1, 2}
     assert all(e["modality"] == "text" for e in out["per_class"].values())
-    assert out["fit_dev_micro_f_beta"] == pytest.approx(1.0)
+    assert out["fit_dev_objective_f"] == pytest.approx(1.0)
 
 
 def _tiling_aware_infer(fit_dev, calls, *, tiles_help):
@@ -96,7 +96,7 @@ def test_text_only_candidate_screens_each_tiling_variant(ds, monkeypatch):
     assert calls == [None, TILE]
     cfgs = {c["config_id"]: c for c in out["configs"]}
     assert all(cfgs[e["config_id"]]["tiling"] == TILE for e in out["per_class"].values())
-    assert out["fit_dev_micro_f_beta"] == pytest.approx(1.0)
+    assert out["fit_dev_objective_f"] == pytest.approx(1.0)
 
 
 def test_text_only_tiling_tie_prefers_untiled(ds, monkeypatch):
@@ -135,7 +135,7 @@ def test_modality_pick_per_class(ds, monkeypatch):
                            Materials(exemplars=_exemplars(ds.ontology)))
     assert out["per_class"][1]["modality"] == "semantic"   # tie -> semantic
     assert out["per_class"][2]["modality"] == "text"
-    assert out["fit_dev_micro_f_beta"] == pytest.approx(1.0)
+    assert out["fit_dev_objective_f"] == pytest.approx(1.0)
     diag = out["modality_diagnostic"]
     assert diag["2"]["semantic"]["f_beta"] == pytest.approx(0.0)
     assert diag["2"]["text"]["f_beta"] == pytest.approx(1.0)
@@ -157,20 +157,40 @@ def _junk_class2(split):
     return out
 
 
-@pytest.mark.parametrize("tau_micro", [True, False])
-def test_screen_refines_thresholds_by_micro_f(ds, monkeypatch, tau_micro):
+@pytest.mark.parametrize("tau_refine", [True, False])
+def test_screen_refines_thresholds_by_micro_f(ds, monkeypatch, tau_refine):
     """screen applies the τ_c rule (eval.evaluate.refine_thresholds) after the modality
-    pick: with search.tau_micro the junk class is turned off and the fit_dev micro F
+    pick: with search.tau_refine the junk class is turned off and the fit_dev micro F
     is scored at the refined τ; without it the per-class τ keeps the FPs."""
     from agentic_configuration_search.core.metrics import OFF_THRESHOLD
     fit_dev = ds.fit_dev
     monkeypatch.setattr(gateway, "infer_config",
                         lambda *a, **kw: _junk_class2(fit_dev))
-    cfg = config_from_dict({"dataset": "x", "search": {"tau_micro": tau_micro}})
+    cfg = config_from_dict({"dataset": "x", "search": {"tau_refine": tau_refine}})
     out = screen_candidate(cfg, object(), fit_dev, ds.ontology, Materials())
     thr2 = out["per_class"][2]["threshold"]
-    if tau_micro:
+    if tau_refine:
         assert thr2 == OFF_THRESHOLD and out["per_class"][2]["f_beta"] == 0.0
-        assert out["fit_dev_micro_f_beta"] > 0.5
+        assert out["fit_dev_objective_f"] > 0.5
     else:
-        assert thr2 <= 0.2 and out["fit_dev_micro_f_beta"] < 0.5
+        assert thr2 <= 0.2 and out["fit_dev_objective_f"] < 0.5
+
+
+def test_screen_scores_fit_dev_by_the_configured_objective(ds, monkeypatch):
+    """fit_dev scoring (fit_dev_objective_f) follows cfg.objective — hitting only class 1
+    gives macro (1 + 0) / 2 and micro a value by the share of truths hit."""
+    from agentic_configuration_search.core import metrics
+    fit_dev = ds.fit_dev
+
+    def fake_infer(ctx, client, config, queries, ontology, image_paths,
+                   alias_to_name=None, **kw):
+        return [[d for d in dets if d["category_id"] == 1] for dets in _gt_hits(fit_dev)]
+
+    monkeypatch.setattr(gateway, "infer_config", fake_infer)
+    for obj in metrics.OBJECTIVES:
+        cfg = config_from_dict({"dataset": "x", "objective": obj})
+        out = screen_candidate(cfg, object(), fit_dev, ds.ontology, Materials())
+        rows = out["fit_dev_counts"]
+        assert out["fit_dev_objective_f"] == pytest.approx(
+            metrics.objective_f_counts(rows, objective=obj))
+    assert metrics.objective_f_counts(rows, objective="macro") == pytest.approx(0.5)

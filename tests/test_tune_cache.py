@@ -87,7 +87,7 @@ def _screen_by_lam(det, gains):
     def screen(materials, axes):
         lam = (json.loads(Path(det.weights).read_text())["lam"]
                if det.weights else 0.0)
-        return {"fit_dev_micro_f_beta": 0.5 + gains.get(lam, 0.0)}
+        return {"fit_dev_objective_f": 0.5 + gains.get(lam, 0.0)}
     return screen
 
 

@@ -12,7 +12,7 @@ table from history alone — the same verdict on resume.
 
 **The verdict is made on fit_dev only.** It reads only the candidate row's
 `fit_dev_cmp` (the one-sided paired-bootstrap upper bound `ub` of (candidate −
-champion) fit_dev micro F(β) left by screen).
+champion) fit_dev decision-metric F(β) left by screen).
 
 - clearly lost: a row changing only that value (a k change on the same axis is
   the same value) has `ub < 0`, and no row containing the value (combinations
@@ -206,7 +206,7 @@ def axis_ledger(history: list[dict]) -> dict[tuple, ValueRecord]:
     if not history:
         return {}
     champ = (history[-1].get("champion") or {}).get("axes") or {}
-    champ_fd = (history[-1].get("champion") or {}).get("fit_dev_micro_f_beta")
+    champ_fd = (history[-1].get("champion") or {}).get("fit_dev_objective_f")
     protected = adopted_keys(history)
     gate = tiling_gate(history)
     out: dict[tuple, ValueRecord] = {}
@@ -218,12 +218,12 @@ def axis_ledger(history: list[dict]) -> dict[tuple, ValueRecord]:
                 continue
             cmp = c.get("fit_dev_cmp") or {}
             ub = cmp.get("ub")
-            if ub is None and c.get("fit_dev_micro_f_beta") is not None \
+            if ub is None and c.get("fit_dev_objective_f") is not None \
                     and champ_fd is not None:
                 # a screen result without comparison rows (arms etc.) — only the
                 # point estimate is shown (not used for the verdict: without an
                 # upper bound noise and loss cannot be told apart)
-                cmp = {"delta": round(c["fit_dev_micro_f_beta"] - champ_fd, 4)}
+                cmp = {"delta": round(c["fit_dev_objective_f"] - champ_fd, 4)}
             ev = evaluated.get(c.get("id")) or {}
             g = ev.get("gate") or {}
             minutes = float((c.get("wall_min") or {}).get("total") or 0.0)

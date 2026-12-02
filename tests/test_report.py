@@ -42,8 +42,8 @@ def finished_run(tmp_path, monkeypatch):
 
 def test_trajectory_and_report(finished_run):
     t = trajectory(finished_run)
-    assert t["baseline_micro_f_beta"] == pytest.approx(2 / 3)
-    assert t["final_micro_f_beta"] == pytest.approx(1.0)
+    assert t["baseline_objective_f"] == pytest.approx(2 / 3)
+    assert t["final_objective_f"] == pytest.approx(1.0)
     assert t["gain"] > 0.3 and t["n_adopted"] == 1
 
     assert (finished_run / "report.md").exists()     # the run leaves a report at its end
@@ -87,11 +87,11 @@ def _wall(m, s, h=0.0):
 
 def _cand(cid, axes, **kw):
     return {"id": cid, "axes": axes, "adopted": False,
-            "fit_dev_micro_f_beta": 0.5, **kw}
+            "fit_dev_objective_f": 0.5, **kw}
 
 
 def _gate(delta, lo, adopted=False):
-    return {"micro_f_beta": 0.5 + delta,
+    return {"objective_f": 0.5 + delta,
             "gate": {"delta": delta, "lo": lo, "hi": None, "adopted": adopted}}
 
 
@@ -101,12 +101,12 @@ def _history_rows(*, timing=True):
     (the carry rejected, alias same_setting again, 1 re-ask) → R3 an empty round
     (rescorer no_material, 1 re-ask)."""
     def ch(axes, rnd, cid, f):
-        return {"axes": axes, "round": rnd, "id": cid, "micro_f_beta": f}
+        return {"axes": axes, "round": rnd, "id": cid, "objective_f": f}
     t = (lambda **kw: kw) if timing else (lambda **kw: {})
     rows = [
         {"round": 0, "champion": ch(_BASE, 0, "baseline", 0.5), "candidates": [],
          "decision": {"round": 0, "kind": "baseline", "adopted": True,
-                      "id": "baseline", "micro_f_beta": 0.5},
+                      "id": "baseline", "objective_f": 0.5},
          **t(dur_s=60.0)},
         {"round": 1, "champion": ch(_EX, 1, "ex", 0.6),
          "candidates": [
@@ -121,7 +121,7 @@ def _history_rows(*, timing=True):
                       "evaluated": {"til2": _gate(-0.01, -0.03),
                                     "ex": _gate(0.10, 0.05, True),
                                     "neg": _gate(0.03, 0.01, True)},
-                      "skipped": ["al"], "micro_f_beta": 0.6},
+                      "skipped": ["al"], "objective_f": 0.6},
          **t(dur_s=1500.0, pass_cache={"hits": 10, "misses": 30,
                                        "invalidations": 0, "hit_rate": 0.25,
                                        "entries": 30})},
@@ -137,7 +137,7 @@ def _history_rows(*, timing=True):
                       "screened": ["carry_neg", "til2b"],
                       "evaluated": {"carry_neg": _gate(-0.005, -0.02),
                                     "til2b": _gate(0.05, 0.02, True)},
-                      "skipped": ["al2"], "micro_f_beta": 0.65},
+                      "skipped": ["al2"], "objective_f": 0.65},
          **t(dur_s=1200.0, pass_cache={"hits": 20, "misses": 20,
                                        "invalidations": 1, "hit_rate": 0.5,
                                        "entries": 50})},
@@ -218,7 +218,7 @@ def _synthetic_run(tmp_path, *, timing=True, final=True, notes=True, upto=None):
     (run / "history.jsonl").write_text(
         "\n".join(_json.dumps(r) for r in rows) + "\n")
     (run / "champion.json").write_text(_json.dumps(
-        {"round": 2, "id": "til2b", "axes": _EXT, "micro_f_beta": 0.65}))
+        {"round": 2, "id": "til2b", "axes": _EXT, "objective_f": 0.65}))
     summary = {"stopped": "empty_rounds", "last_round": 3}
     if timing:
         summary["final_diagnosis"] = {"dir": "rounds/final", "reused": True,
@@ -263,3 +263,99 @@ def test_report_section_error_is_contained(tmp_path, monkeypatch):
     md = render_report(run)
     assert "## 2. How did it improve?" in md and "could not be generated" in md
     assert "## 4. What to do next" in md
+
+
+def test_ab_compare_declares_no_winner_across_objectives(finished_run, tmp_path):
+    """A micro run and a macro run cannot be compared — winner is None and each objective is reported."""
+    import json
+    import shutil
+    other = tmp_path / "macro_run"
+    shutil.copytree(finished_run, other)
+    hist = other / "history.jsonl"
+    rows = [json.loads(x) for x in hist.read_text().splitlines()]
+    for r in rows:
+        r["champion"]["objective"] = "macro"
+    hist.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    out = ab_compare(finished_run, other, label_a="micro", label_b="macro")
+    assert out["winner"] is None
+    assert out["micro"]["objective"] == "micro" and out["macro"]["objective"] == "macro"
+    for r in rows:
+        r["champion"]["objective"] = "micro"
+        r["champion"]["beta"] = 2.0
+    hist.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    out = ab_compare(finished_run, other, label_a="b1", label_b="b2")
+    assert out["winner"] is None and out["b2"]["beta"] == 2.0      # another β cannot be compared either
+
+
+def test_ab_compare_counts_an_unrecorded_run_as_micro_beta_one(finished_run, tmp_path):
+    """A run without the record is compared at the config defaults (micro, β = 1)."""
+    import json
+    import shutil
+    other = tmp_path / "unrecorded"
+    shutil.copytree(finished_run, other)
+    hist = other / "history.jsonl"
+    rows = [json.loads(x) for x in hist.read_text().splitlines()]
+    for r in rows:
+        r["champion"].pop("objective", None)
+        r["champion"].pop("beta", None)
+    hist.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert ab_compare(finished_run, other)["winner"] == "tie"
+
+
+def test_scripts_refuse_a_config_on_another_metric(finished_run, tmp_path):
+    """predict / ablate / planner_replay re-measure a run against what it recorded —
+    a config with another objective or β is refused; an unrecorded run counts as micro, β = 1."""
+    import json
+    import shutil
+    from agentic_configuration_search.diagnose.report import check_run_scoring
+    check_run_scoring(finished_run, "micro", 1.0)
+    with pytest.raises(ValueError, match="objective=micro"):
+        check_run_scoring(finished_run, "macro", 1.0)
+    with pytest.raises(ValueError, match="beta=1"):
+        check_run_scoring(finished_run, "micro", 2.0)
+    other = tmp_path / "unrecorded"
+    shutil.copytree(finished_run, other)
+    hist = other / "history.jsonl"
+    rows = [json.loads(x) for x in hist.read_text().splitlines()]
+    for r in rows:
+        r["champion"].pop("objective", None)
+        r["champion"].pop("beta", None)
+    hist.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    check_run_scoring(other, "micro", 1.0)
+    with pytest.raises(ValueError):
+        check_run_scoring(other, "macro", 1.0)
+    # a run that recorded macro / β 2 accepts its own scoring and refuses the defaults
+    for key, value, own in (("objective", "macro", ("macro", 1.0)), ("beta", 2.0, ("micro", 2.0))):
+        for r in rows:
+            r["champion"].update({"objective": "micro", "beta": 1.0, key: value})
+        hist.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        check_run_scoring(other, *own)
+        with pytest.raises(ValueError):
+            check_run_scoring(other, "micro", 1.0)
+
+
+def test_a_run_with_old_score_keys_reads_as_micro(finished_run, tmp_path):
+    """A run written with micro_f_beta keys and no objective/β record is read through
+    core.io.upgrade_score_keys — trajectory and ab_compare give the same values, as micro, β = 1."""
+    import shutil
+    from agentic_configuration_search.diagnose.report import trajectory
+    old = tmp_path / "old"
+    shutil.copytree(finished_run, old)
+    for name in ("history.jsonl", "champion.json"):
+        p = old / name
+        if not p.exists():
+            continue
+        text = p.read_text().replace("objective_f", "micro_f_beta")
+        if name == "history.jsonl":
+            rows = [_json.loads(x) for x in text.splitlines()]
+            for r in rows:
+                r["champion"].pop("objective", None)
+                r["champion"].pop("beta", None)
+            text = "".join(_json.dumps(r) + "\n" for r in rows)
+        p.write_text(text)
+    assert "objective_f" not in (old / "history.jsonl").read_text()
+    new, was = trajectory(finished_run), trajectory(old)
+    assert (was["baseline_objective_f"], was["final_objective_f"]) == \
+        (new["baseline_objective_f"], new["final_objective_f"])
+    assert was["objective"] == "micro" and was["beta"] == 1.0
+    assert ab_compare(finished_run, old)["winner"] == "tie"

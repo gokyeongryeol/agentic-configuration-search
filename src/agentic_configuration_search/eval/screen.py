@@ -155,28 +155,19 @@ def count_rows(recs: list[dict], cat_ids: list[int], iou_thr: float) -> list[lis
     """Per-image, per-class [tp, fp, fn] — from records with thresholds already
     applied (threshold 0).
 
-    The same records as the setting's fit_dev scoring (`fit_dev_micro_f_beta`),
-    so the micro F(β) of these rows equals that value (`micro_f_rows`). Integer
+    The same records as the setting's fit_dev scoring (`fit_dev_objective_f`),
+    so the decision metric of these rows equals that value
+    (metrics.objective_f_counts). Integer
     lists so they fit in JSON — kept in champion.json for the next round's
     fit_dev comparison of candidates (`fit_dev_gap`)."""
     rows = class_count_rows(recs, {cid: 0.0 for cid in cat_ids}, cat_ids, iou_thr)
     return [[[int(v) for v in cls] for cls in r.tolist()] for r in rows]
 
 
-def micro_f_rows(rows, beta: float = 1.0) -> float:
-    """micro F(β) of count_rows — (tp, fp, fn) summed over all images and classes
-    (the same statistic as metrics.micro_f_beta)."""
-    if not len(rows):
-        return 0.0
-    tp, fp, fn = np.sum(np.asarray(rows, dtype=float).reshape(len(rows), -1, 3),
-                        axis=(0, 1))
-    return float(metrics.prf(tp, fp, fn, beta)["f_beta"])
-
-
 def fit_dev_gap(champion_rows, candidate_rows, *, beta: float, n_boot: int, seed: int,
-                alpha: float) -> dict:
+                alpha: float, objective: str = "micro") -> dict:
     """Paired-bootstrap **one-sided upper bound** of (candidate − champion)
-    fit_dev micro F(β).
+    fit_dev decision-metric F(β) (objective).
 
     The same resampler and settings as tiling_gap_ub (gate.bootstrap,
     confidence, run_seed). An upper bound at or above 0 means "the candidate is
@@ -186,7 +177,8 @@ def fit_dev_gap(champion_rows, candidate_rows, *, beta: float, n_boot: int, seed
     `fit_dev_cmp`."""
     a = [np.asarray(r, dtype=float) for r in champion_rows]
     b = [np.asarray(r, dtype=float) for r in candidate_rows]
-    out = metrics.bootstrap_ci(a, b, lambda rows: micro_f_rows(rows, beta),
+    out = metrics.bootstrap_ci(a, b, lambda rows: metrics.objective_f_counts(rows, beta,
+                                                                             objective),
                                n_boot=n_boot, seed=seed, alpha=alpha, tail="upper")
     return {"delta": round(out["delta"], 4), "ub": round(float(out["hi"]), 4),
             "n": out["n_images"]}
@@ -212,7 +204,7 @@ def screen_candidate(cfg, client, fit_dev, ontology, materials: Materials, *,
     """Fix one candidate's setting and score it on fit_dev.
 
     Returns: {"configs", "per_class": {cid: {config_id, threshold, f1, modality}},
-           "fit_dev_micro_f_beta", "modality_diagnostic"}.
+           "fit_dev_objective_f", "modality_diagnostic"}.
     """
     grid = config_grid(neg_eta_grid, tiling_variants)
     image_paths = [fit_dev.image_path(e) for e in fit_dev.images]
@@ -314,9 +306,9 @@ def screen_candidate(cfg, client, fit_dev, ontology, materials: Materials, *,
             per_class[c.id] = {"config_id": shared_id, "threshold": thr,
                                "f_beta": f1, "modality": "text"}
 
-    # --- fit_dev micro F(β) of the adopted setting (reuses cached passes — no
-    # extra inference) ---
-    micro = 0.0
+    # --- fit_dev decision metric F(β) of the adopted setting (reuses cached passes —
+    # no extra inference) ---
+    score = 0.0
     recs = per_image_records(fit_dev, image_paths, [[] for _ in image_paths])
     if per_class:
         groups: dict[tuple[int, str], list[int]] = {}
@@ -328,7 +320,7 @@ def screen_candidate(cfg, client, fit_dev, ontology, materials: Materials, *,
                 dets_by_config[config_id] if modality == "semantic"
                 else text_dets_by_config[config_id])
         thresholds = {cid: e["threshold"] for cid, e in per_class.items()}
-        if cfg.search.tau_micro:
+        if cfg.search.tau_refine:
             # refined by the same rule as holdout scoring (tau_test) — a comparison needs one rule
             floor_all, _ = combined_detections(len(image_paths), passes, groups, None)
             floor_recs = per_image_records(fit_dev, image_paths, floor_all)
@@ -341,12 +333,12 @@ def screen_candidate(cfg, client, fit_dev, ontology, materials: Materials, *,
                                       cfg.beta)["f_beta"]}
         _, combined = combined_detections(len(image_paths), passes, groups, thresholds)
         recs = per_image_records(fit_dev, image_paths, combined)
-        micro = float(metrics.records_micro_f_beta(
-            recs, [c.id for c in ontology.classes],
-            iou_thr=cfg.detector.iou_threshold, beta=cfg.beta))
+        score = float(metrics.records_objective_f(
+            recs, [c.id for c in ontology.classes], cfg.detector.iou_threshold,
+            beta=cfg.beta, objective=cfg.objective))
 
     out = {"configs": grid, "per_class": per_class,
-           "fit_dev_micro_f_beta": micro,
+           "fit_dev_objective_f": score,
            # per-image class (tp, fp, fn) — once champion, the baseline for the next
            # candidates' fit_dev comparison (fit_dev_gap). Reads fit_dev only
            # (holdout is never touched)

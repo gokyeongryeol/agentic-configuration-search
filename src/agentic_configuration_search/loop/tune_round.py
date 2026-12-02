@@ -60,7 +60,7 @@ def run_tune_candidate(cfg, ds, base_axes: dict, materials, out_dir: Path, *,
 
     weights_ctl(restore_weights)          # baseline = current serving state
     base_setting = screen_fn(materials, base_axes)
-    base_f1 = base_setting["fit_dev_micro_f_beta"]
+    base_f1 = base_setting["fit_dev_objective_f"]
     grid = [{"source": "grid", "preset": PRESET, "rank": 0, "lam": 0.0,
              "f_beta": base_f1, "delta": 0.0}]
 
@@ -72,11 +72,11 @@ def run_tune_candidate(cfg, ds, base_axes: dict, materials, out_dir: Path, *,
     for lam in sorted(arms):
         weights_ctl(arms[lam])
         setting = screen_fn(materials, base_axes)
-        f1 = setting["fit_dev_micro_f_beta"]
+        f1 = setting["fit_dev_objective_f"]
         grid.append({"source": "grid", "preset": PRESET, "rank": 0,
                      "lam": lam, "f_beta": f1, "delta": f1 - base_f1})
         arm_settings[lam] = setting
-        log.info("tune arm λ=%g: fit_dev micro %.4f (Δ%+.4f)",
+        log.info("tune arm λ=%g: fit_dev F %.4f (Δ%+.4f)",
                  lam, f1, f1 - base_f1)
 
     best, dec = select_candidate(grid, cfg.tune.margin)

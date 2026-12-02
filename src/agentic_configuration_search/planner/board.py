@@ -180,7 +180,7 @@ def _spent_errors_only(history: list[dict]) -> list[dict]:
 
 def board_lines(history: list[dict], values: dict, status, *, disabled=(),
                 banned=(), facts=None, prescreen: dict | None = None,
-                queued: set[str] = frozenset()) -> list[str]:
+                queued: set[str] = frozenset(), objective: str = "micro") -> list[str]:
     """The axis board — legend, table, detail lines. disabled are the axes left
     out of the board (search.disabled_axes); banned lists every disabled axis and
     axis=value (search.disabled_values) for the closing line — values already
@@ -286,7 +286,7 @@ def board_lines(history: list[dict], values: dict, status, *, disabled=(),
             out.append(f"Prescreened values (clearly lost under this champion): {ev}. A "
                        f"candidate containing one is first screened on {where} and dropped "
                        "as skipped=\"lost_value_prescreen\" unless the upper bound of "
-                       "(candidate - champion) fit_dev micro F is >= 0 there. Say in "
+                       f"(candidate - champion) fit_dev {objective} F is >= 0 there. Say in "
                        "\"differs\" what is different this time.")
         else:
             out.append(f"Clearly lost under this champion (not prescreened on this run): "

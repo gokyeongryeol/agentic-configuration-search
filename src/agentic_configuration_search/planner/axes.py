@@ -237,7 +237,7 @@ def _plan_fields(c: dict) -> dict:
     not dropped nor sent to the deterministic fallback (this is extra
     information on the proposal, not used for any decision).
 
-    expected_gain: expected holdout micro F(β) Δ — [-1, 1]. cost_min: expected
+    expected_gain: expected holdout decision-metric F(β) Δ — [-1, 1]. cost_min: expected
     wall clock (minutes) — 0 or more. differs: if a variant of a clearly-lost
     value, what is different this time."""
     out = {}

@@ -15,6 +15,11 @@ from typing import ClassVar, Optional
 import yaml
 
 
+# decision metrics — the same list as core.metrics.OBJECTIVES (config is a leaf and
+# does not import core)
+OBJECTIVES = ("micro", "macro")
+
+
 class ConfigError(ValueError):
     pass
 
@@ -74,7 +79,7 @@ class PlannerCfg:
 
 @dataclass(frozen=True)
 class GateCfg:
-    margin: float = 0.0                  # adopt iff holdout Δ micro F(β) CI lower bound ≥ margin and Δ > 0
+    margin: float = 0.0                  # adopt iff holdout Δ decision-metric F(β) CI lower bound ≥ margin and Δ > 0
     min_delta: float = 0.005             # …and point estimate Δ ≥ min_delta (blocks noise-level adoptions, 0 turns it off)
     bootstrap: int = 2000                # number of paired bootstrap resamples
     confidence: float = 0.95
@@ -108,11 +113,11 @@ class ScreenCfg:
     # lost-value prescreen — a planner candidate containing a value that clearly
     # lost on fit_dev under the current champion (planner.ledger) is first measured
     # on the same subset (the full fit_dev without one); if the bootstrap upper
-    # bound of (candidate − champion) micro F(β) is below 0 it is rejected without
+    # bound of (candidate − champion) decision-metric F(β) is below 0 it is rejected without
     # the rescorer refit, full screen or holdout. false turns it off
     lost_value_prescreen: bool = True
     # Pre-holdout fit_dev verdict — a screened candidate whose (candidate −
-    # champion) fit_dev micro F(β) bootstrap upper bound is below 0
+    # champion) fit_dev decision-metric F(β) bootstrap upper bound is below 0
     # (fit_dev_lost), or whose per-image fit_dev (tp, fp, fn) all equal the
     # champion's (fit_dev_identical), is not sent to holdout. top_k counts only
     # sendable candidates (the next one fills a freed slot). Applies to plain,
@@ -242,13 +247,15 @@ class SearchCfg:
     # Tie tolerance for τ_c. Among points whose F(β) is within this band, pick the
     # one with the largest margin above the next observed score below
     # (core.metrics). 0 uses the plain F(β)-max candidate. The micro F refinement
-    # (tau_micro) also moves a τ only when micro F rises by more than this.
+    # (tau_refine with objective micro) also moves a τ only when micro F rises by
+    # more than this.
     tau_tolerance: float = 0.005
-    # refine the per-class F(β)-max τ by micro F(β) coordinate ascent
-    # (metrics.refine_micro_thresholds) — keeps a class the detector barely hits
-    # from leaving its FPs and sinking micro F (it can be turned off). false =
+    # refine the per-class F(β)-max τ for the decision metric (objective —
+    # eval.evaluate.refine_thresholds). micro: micro F(β) coordinate ascent — keeps a
+    # class the detector barely hits from leaving its FPs and sinking micro F (it can
+    # be turned off). macro: τ stays, only a class with F = 0 is turned off. false =
     # per-class τ as is
-    tau_micro: bool = True
+    tau_refine: bool = True
     # Grid of suppression IoU thresholds for emulated negatives (neg_eta)
     neg_eta_grid: list = field(default_factory=lambda: [0.25, 0.35, 0.5, 0.65, 0.75])
     # Parameters shared by every tiling grid — the grid g itself is the value of
@@ -368,6 +375,14 @@ class Config:
     # rescorer α curve all judge by F-beta with this β (measured = served — one
     # metric must run through the whole path).
     beta: float = 1.0
+    # the decision metric — micro (F(β) of (tp, fp, fn) summed over every class) |
+    # macro (the mean of per-class F(β)). Screen scoring, the adoption gate and the
+    # rescorer's scoring judge by it (core.metrics.OBJECTIVES), and the τ refinement
+    # (search.tau_refine) follows it — micro: micro F coordinate ascent; macro: the
+    # per-class F(β)-max τ with only F = 0 classes turned off. The records'
+    # `objective_f` / `fit_dev_objective_f` are values of this metric. A run keeps the
+    # objective and β it started with (resume refuses another).
+    objective: str = "micro"
     # Optional operator-supplied description of the dataset — inserted verbatim
     # into the LLM planner prompt only (the deterministic planner ignores it).
     # With "" the prompt has no such block. The prompt is English, so write it in
@@ -476,6 +491,9 @@ def _validate(cfg: Config) -> None:
         raise ConfigError(f"rounds: must be >= 1 ({cfg.rounds})")
     if cfg.beta <= 0:
         raise ConfigError(f"beta: must be > 0 ({cfg.beta})")
+    if cfg.objective not in OBJECTIVES:
+        raise ConfigError(f"objective: must be one of {'|'.join(OBJECTIVES)} "
+                          f"({cfg.objective!r})")
     if not isinstance(cfg.dataset_notes, str):
         raise ConfigError("dataset_notes: must be a string "
                           f"(got {type(cfg.dataset_notes).__name__})")

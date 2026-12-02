@@ -129,12 +129,12 @@ def test_classifier_candidate_adopted_end_to_end(root, tmp_path, monkeypatch):
                    "repo_root": tmp_path, "base_weights": tmp_path / "b-large"},
         **_fakes())
 
-    base = result.decisions[0]["micro_f_beta"]
+    base = result.decisions[0]["objective_f"]
     assert base == pytest.approx(0.5)            # all 4 cat2 images misclassified
     r1 = result.decisions[1]
     assert r1["adopted"] is True and r1["id"] == "r1_human_fixcls"
     assert result.champion["axes"]["crop_classifier"] is True
-    assert result.champion["eval"]["micro_f_beta"] == pytest.approx(1.0)
+    assert result.champion["eval"]["objective_f"] == pytest.approx(1.0)
     # champion carries the artifact, and the detector stays in that state
     assert result.champion["adapt_root"] and "artifact" in result.champion["adapt_root"]
     assert server.root is not None
@@ -401,14 +401,14 @@ def test_classifier_row_records_the_refit_fit_dev(root, tmp_path, monkeypatch):
     from agentic_configuration_search.loop.runner import Loop, _RoundAcc
     state = {"w": None, "a": None}
     loop, _ = _two_arm_loop(root, tmp_path, monkeypatch, state)
-    refit = {"fit_dev_micro_f_beta": 0.8, "configs": [], "per_class": {}}
+    refit = {"fit_dev_objective_f": 0.8, "configs": [], "per_class": {}}
     monkeypatch.setattr(Loop, "_arm_rescorer", lambda self, e, s, m, d: refit)
 
     def fake_clf(cfg, ds, axes, materials, out_dir, *, adapt_ctl, **kw):
         art = Path(out_dir) / "artifact"
         adapt_ctl(art, 1.0)
         return {"adapt_root": art, "adapt_lambda": 1.0,
-                "setting": {"fit_dev_micro_f_beta": 0.5}, "decision": {"adopted": True}}
+                "setting": {"fit_dev_objective_f": 0.5}, "decision": {"adopted": True}}
     monkeypatch.setattr(adapt_round, "run_classifier_candidate", fake_clf)
     champion = {"weights": None, "adapt_root": None, "adapt_lambda": None, "axes": {}}
     acc = _RoundAcc(served_w=None, served_a=None, served_l=None)
@@ -420,8 +420,8 @@ def test_classifier_row_records_the_refit_fit_dev(root, tmp_path, monkeypatch):
         gateway.set_classifier_blend(None)
     (row,) = acc.screened
     (ev,) = acc.evaluated
-    assert row["setting"] is refit and row["fit_dev_micro_f_beta"] == 0.8
-    assert ev["setting"] is refit and ev["fit_dev_micro_f_beta"] == 0.8
+    assert row["setting"] is refit and row["fit_dev_objective_f"] == 0.8
+    assert ev["setting"] is refit and ev["fit_dev_objective_f"] == 0.8
 
 
 def _two_candidates(loop, tmp_path, axis, prefix):
@@ -448,7 +448,7 @@ def test_second_tune_candidate_mines_on_champion_weights(root, tmp_path, monkeyp
     def fake_tune(cfg, ds, axes, materials, out_dir, *, weights_ctl, **kw):
         arm = tmp_path / f"{Path(out_dir).name}.json"
         weights_ctl(arm)                                 # ends with the adopted arm loaded
-        return {"weights": arm, "setting": {"fit_dev_micro_f_beta": 0.5},
+        return {"weights": arm, "setting": {"fit_dev_objective_f": 0.5},
                 "grid": [{"f_beta": 0.5}], "decision": {"adopted": True}}
     monkeypatch.setattr(tune_round, "run_tune_candidate", fake_tune)
     _two_candidates(loop, tmp_path, "tune", "l")
@@ -469,7 +469,7 @@ def test_second_classifier_candidate_mines_without_previous_arm(root, tmp_path,
         art = Path(out_dir) / "artifact"
         adapt_ctl(art, 1.0)                              # ends with the adopted arm loaded
         return {"adapt_root": art, "adapt_lambda": 1.0,
-                "setting": {"fit_dev_micro_f_beta": 0.5}, "decision": {"adopted": True}}
+                "setting": {"fit_dev_objective_f": 0.5}, "decision": {"adopted": True}}
     monkeypatch.setattr(adapt_round, "run_classifier_candidate", fake_clf)
     _two_candidates(loop, tmp_path, "crop_classifier", "k")
     assert [m[1:] for m in mined] == [(None, None), (None, None)], \
@@ -519,7 +519,7 @@ def test_tune_candidate_baseline_keeps_the_pass_cache(root, tmp_path, monkeypatc
 
     def fake_tune(cfg, ds, axes, materials, out_dir, *, weights_ctl, restore_weights, **kw):
         weights_ctl(restore_weights)
-        return {"weights": None, "setting": {"fit_dev_micro_f_beta": 0.5},
+        return {"weights": None, "setting": {"fit_dev_objective_f": 0.5},
                 "grid": [], "decision": {"adopted": False, "reason": "x"}}
     monkeypatch.setattr(tune_round, "run_tune_candidate", fake_tune)
     champion = {"weights": None, "adapt_root": None, "adapt_lambda": None, "axes": {}}
@@ -551,8 +551,8 @@ def test_round_end_restores_the_loaded_artifact_not_the_round_record(root, tmp_p
     champ_art, other = tmp_path / "champ", tmp_path / "other"
     champion = {"round": 0, "id": "baseline", "axes": {"crop_classifier": True},
                 "weights": None, "adapt_root": str(champ_art), "adapt_lambda": 0.5,
-                "setting": {"fit_dev_micro_f_beta": 0.5, "configs": [], "per_class": {}},
-                "materials_dir": str(tmp_path / "m"), "eval": {"micro_f_beta": 0.5}}
+                "setting": {"fit_dev_objective_f": 0.5, "configs": [], "per_class": {}},
+                "materials_dir": str(tmp_path / "m"), "eval": {"objective_f": 0.5}}
     loop._adapt_ctl(champ_art, 0.5)
 
     def attempt(self, rd, champion, proposal, acc):
@@ -608,7 +608,7 @@ def _tune_on_classifier(root, tmp_path, monkeypatch, f, *, cfg_extra=None,
     def screen(materials, axes, split=None):
         lam = gateway.classifier_blend()
         screened_on.append((state["w"], lam))
-        return {"fit_dev_micro_f_beta": f[lam], "configs": [], "per_class": {}, "lam": lam}
+        return {"fit_dev_objective_f": f[lam], "configs": [], "per_class": {}, "lam": lam}
     loop._screen = screen
     seen = {}
 
@@ -657,7 +657,7 @@ def test_tune_winner_reselects_classifier_lambda(root, tmp_path, monkeypatch):
     assert gateway.classifier_blend() == 0.5             # back to the detector state's λ
     (row,) = acc.screened
     assert row["classifier_lambda"] == 0.75 and len(row["classifier_lambda_grid"]) == 5
-    assert row["setting"]["lam"] == 0.75 and row["fit_dev_micro_f_beta"] == 0.7
+    assert row["setting"]["lam"] == 0.75 and row["fit_dev_objective_f"] == 0.7
 
 
 def test_tune_winner_keeps_champion_lambda_within_margin(root, tmp_path, monkeypatch):

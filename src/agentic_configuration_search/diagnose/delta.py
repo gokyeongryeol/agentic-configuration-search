@@ -14,7 +14,7 @@ champion's own thresholds (τ).
 
 from __future__ import annotations
 
-SPLITS = ("train", "test")       # stored keys — "test" is the holdout diagnosis's legacy name
+SPLITS = ("train", "test")       # stored keys — "test" is the holdout diagnosis
 SIDES = ("fn", "fp")
 
 

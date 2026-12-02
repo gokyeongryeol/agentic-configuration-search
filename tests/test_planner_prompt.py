@@ -27,8 +27,8 @@ def _round(r, champ_round, cands, *, champ=None, adopted=None, evaluated=None,
            f=0.9):
     return {"round": r,
             "champion": {"axes": validate_axes(champ or {}), "round": champ_round,
-                         "id": f"c{champ_round}", "micro_f_beta": f,
-                         "fit_dev_micro_f_beta": f + 0.02, "forwards_per_image": 5},
+                         "id": f"c{champ_round}", "objective_f": f,
+                         "fit_dev_objective_f": f + 0.02, "forwards_per_image": 5},
             "candidates": cands,
             "decision": {"adopted": adopted is not None, "id": adopted,
                          "evaluated": evaluated or {}}}
@@ -37,8 +37,8 @@ def _round(r, champ_round, cands, *, champ=None, adopted=None, evaluated=None,
 def _history():
     base = {"exemplar": "base"}
     win = {**_row("w", exemplar="base", wall=6.0), "adopted": True}
-    ev = {"w": {"micro_f_beta": 0.9, "gate": {"delta": 0.2, "lo": 0.15}}}
-    ev3 = {"vlm": {"micro_f_beta": 0.89, "gate": {"delta": -0.01, "lo": -0.03}}}
+    ev = {"w": {"objective_f": 0.9, "gate": {"delta": 0.2, "lo": 0.15}}}
+    ev3 = {"vlm": {"objective_f": 0.89, "gate": {"delta": -0.01, "lo": -0.03}}}
     return [
         _round(0, 0, [], f=0.7),
         _round(1, 1, [win], champ=base, adopted="w", evaluated=ev),
@@ -386,7 +386,7 @@ def test_prompt_names_the_held_out_split_held_out():
     p = _prompt(_history(), diag)
     assert "held_out 2 images" in p and "held_out | a | 1 |" in p
     assert '"test"' not in p and "test |" not in p
-    assert "test_micro_f_beta" not in p and 'named "test"' not in p
+    assert "test_micro_f" not in p and "test_macro_f" not in p and 'named "test"' not in p
 
 
 def test_digest_picks_the_negative_source_for_the_error_kind():
@@ -1011,7 +1011,22 @@ def test_prompt_marks_a_carried_value_as_queued():
     new = {"exemplar": "base", "tiling": 2}
     win = {**_row("t2", tiling=2, champ=base), "adopted": True}
     lost = {**_row("rs", rescorer=True, champ=base), "gate_passed_but_lost": True}
-    ev = {"t2": {"micro_f_beta": 0.95, "gate": {"delta": 0.05, "lo": 0.02}},
-          "rs": {"micro_f_beta": 0.93, "gate": {"delta": 0.03, "lo": 0.01}}}
+    ev = {"t2": {"objective_f": 0.95, "gate": {"delta": 0.05, "lo": 0.02}},
+          "rs": {"objective_f": 0.93, "gate": {"delta": 0.03, "lo": 0.01}}}
     h.append(_round(4, 4, [win, lost], champ=new, adopted="t2", evaluated=ev, f=0.95))
     assert _brow(_prompt(h), "rescorer")["propose"] == "true (queued)"
+
+
+def test_macro_objective_names_the_metric_and_shows_per_class_fit_dev_f():
+    """With macro, the metric names and record fields the planner sees are macro, and
+    the champion's per-class fit_dev F is carried so it can see which classes pull the mean down."""
+    hist = _history()
+    for e in hist:
+        e["champion"]["fit_dev_class_f"] = {"cat a": 0.95, "cat b": 0.12}
+    macro = _prompt(hist, objective="macro")
+    assert "maximize macro F(beta)" in macro and "maximize micro F" not in macro
+    assert "held-out macro F" in macro and "held-out micro F" not in macro
+    assert "held_out_macro_f" in macro and "held_out_micro_f" not in macro
+    assert "cat a 0.950" in macro and "cat b 0.120" in macro
+    micro = _prompt(hist)
+    assert "maximize micro F(beta)" in micro and "cat b 0.120" not in micro

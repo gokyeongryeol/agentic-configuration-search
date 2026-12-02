@@ -11,6 +11,9 @@ rounds: 10                                # planner round cap — saturation win
 # β of the decision metric F-beta — 1.0=F1, >1 weights recall, <1 weights precision.
 # Runs through threshold estimation, screen scoring, the adoption gate and the rescorer α curve.
 beta: 1.0
+# The decision metric — micro (F(β) of counts summed over every class) | macro (mean of per-class F(β)).
+# Runs through screen, the gate, rescorer scoring and the τ refinement (search.tau_refine). A run keeps it (and β) on resume.
+objective: micro
 # Operator-supplied description of the dataset (optional) — inserted verbatim into the
 # LLM planner prompt only (the deterministic planner ignores it). With "" the prompt has no such block.
 # The prompt is English, so write it in English (the planner logs a warning on non-English text).
@@ -39,7 +42,7 @@ planner:
     persist: true                         # resident: attach to a healthy port, not torn down at run end
 
 gate:                                     # adoption gate
-  margin: 0.0                             # adopt iff one-sided CI lower bound of holdout Δ micro F(β) ≥ margin **and** Δ > 0
+  margin: 0.0                             # adopt iff one-sided CI lower bound of holdout Δ decision-metric F(β) ≥ margin **and** Δ > 0
   min_delta: 0.005                        # …and point estimate Δ ≥ min_delta — blocks noise-level adoptions (0=off)
   bootstrap: 2000                         # paired bootstrap resamples
   confidence: 0.95                        # CI confidence level (alpha = 1 - confidence)
@@ -114,7 +117,7 @@ mine:                                     # mining quotas and hygiene rules (the
 search:                                   # value space of the screen (fit_dev) grid (candidate axes decide what is on)
   max_threshold_candidates: 50
   tau_tolerance: 0.005                    # τ_c tie tolerance — within it, pick the point with the most margin (also the minimum gain of the micro F refinement)
-  tau_micro: true                         # refine per-class τ by micro F coordinate ascent (a class it barely hits can be turned off)
+  tau_refine: true                        # refine per-class τ for the objective — micro: micro F coordinate ascent (can turn a class off); macro: turn off only F = 0 classes
   neg_eta_grid: [0.25, 0.35, 0.5, 0.65, 0.75]   # negative suppression IoU threshold sweep
   # Tile grids — grid g (image-relative g×g) is the value of the planner-chosen
   # tiling axis (2–4); only parameters shared by every grid live here.

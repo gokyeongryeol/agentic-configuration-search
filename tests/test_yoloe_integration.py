@@ -68,7 +68,7 @@ def test_text_only_candidate_sweeps_neg_grid(dataset_root, monkeypatch):
         (0, None), (1, 0.25), (2, 0.75)}
     assert all(e["config_id"] == 2 and e["modality"] == "text"
                for e in setting["per_class"].values())
-    assert setting["fit_dev_micro_f_beta"] > 0.9
+    assert setting["fit_dev_objective_f"] > 0.9
 
 
 # ------------------------------------------------------------ hooks wiring

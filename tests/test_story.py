@@ -262,10 +262,10 @@ def test_leftover_final_of_an_old_champion_is_not_current(finished_run):  # noqa
 
 def test_grey_points_include_gate_passed_but_lost():
     hist = [{"round": 1, "decision": {"adopted": True, "id": "a", "evaluated": {
-        "a": {"micro_f_beta": 0.9}, "b": {"micro_f_beta": 0.91, "gate": {"adopted": True}},
-        "c": {"micro_f_beta": 0.5}}}},
+        "a": {"objective_f": 0.9}, "b": {"objective_f": 0.91, "gate": {"adopted": True}},
+        "c": {"objective_f": 0.5}}}},
             {"round": 2, "decision": {"adopted": False, "evaluated": {
-                "d": {"micro_f_beta": 0.8}}}}]
+                "d": {"objective_f": 0.8}}}}]
     assert story.grey_points(hist) == [(1, 0.91), (1, 0.5), (2, 0.8)]
 
 

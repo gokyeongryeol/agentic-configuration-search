@@ -44,8 +44,8 @@ def _cand(cid, *, ub=None, delta=None, skipped=None, champ=None, wall=None, **ax
 def _round(r, champ_round, cands, *, champ=None, evaluated=None):
     return {"round": r,
             "champion": {"axes": validate_axes(champ or {}), "round": champ_round,
-                         "id": f"c{champ_round}", "micro_f_beta": 0.7,
-                         "fit_dev_micro_f_beta": 0.72},
+                         "id": f"c{champ_round}", "objective_f": 0.7,
+                         "fit_dev_objective_f": 0.72},
             "candidates": cands,
             "decision": {"adopted": False, "evaluated": evaluated or {}}}
 
@@ -123,7 +123,7 @@ def test_holdout_loss_alone_is_not_a_clear_loss():
     """A candidate that won on fit_dev and lost at the holdout gate did not
     clearly lose — the holdout Δ is only shown (soccer's fn_arm variants were
     this case)."""
-    ev = {"a": {"micro_f_beta": 0.68, "gate": {"delta": -0.03, "lo": -0.05}}}
+    ev = {"a": {"objective_f": 0.68, "gate": {"delta": -0.03, "lo": -0.05}}}
     hist = [_round(0, 0, []),
             _round(1, 0, [_cand("a", ub=0.01, delta=0.004, exemplar="base")],
                    evaluated=ev)]
@@ -184,7 +184,7 @@ def test_ledger_counts_outcomes_minutes_and_merges_arm_rows():
 def test_status_prefers_the_furthest_outcome():
     """Without comparison numbers, a value's status is the furthest outcome
     (holdout > screen > rejection)."""
-    ev = {"e": {"micro_f_beta": 0.7, "gate": {"delta": 0.001, "lo": -0.01}}}
+    ev = {"e": {"objective_f": 0.7, "gate": {"delta": 0.001, "lo": -0.01}}}
     hist = [_round(0, 0, []),
             _round(1, 0, [_cand("s", alias="vlm"), _cand("e", alias="vlm",
                                                           exemplar_base_k=None),
@@ -234,9 +234,10 @@ def test_tried_under_champion_drops_old_combos_that_turn_champion_axes_off():
 
 # --- screen's fit_dev comparison -----------------------------------------------------------
 
-def test_count_rows_micro_matches_records_micro():
+@pytest.mark.parametrize("objective", ["micro", "macro"])
+def test_count_rows_score_matches_records_score(objective):
     from agentic_configuration_search.core import metrics
-    from agentic_configuration_search.eval.screen import count_rows, micro_f_rows
+    from agentic_configuration_search.eval.screen import count_rows
 
     recs = [{"gts": [{"box": [0, 0, 10, 10], "category_id": 1}],
              "detections": [{"box": [0, 0, 10, 10], "score": 0.9, "category_id": 1},
@@ -244,8 +245,8 @@ def test_count_rows_micro_matches_records_micro():
             {"gts": [{"box": [0, 0, 10, 10], "category_id": 2}], "detections": []}]
     rows = count_rows(recs, [1, 2], 0.5)
     assert rows == [[[1, 0, 0], [0, 1, 0]], [[0, 0, 0], [0, 0, 1]]]
-    assert micro_f_rows(rows) == pytest.approx(
-        metrics.records_micro_f_beta(recs, [1, 2], iou_thr=0.5))
+    assert metrics.objective_f_counts(rows, objective=objective) == pytest.approx(
+        metrics.records_objective_f(recs, [1, 2], 0.5, objective=objective))
 
 
 def test_fit_dev_gap_identical_is_near_miss_and_uniform_loss_is_clear():
@@ -480,7 +481,7 @@ def test_prescreen_decision_does_not_depend_on_holdout(big_root, tmp_path,  # no
         ann["category_id"] = 1 if ann["category_id"] == 2 else 2
     p.write_text(json.dumps(coco))
     b = _run(big_root, tmp_path / "b", monkeypatch, by_path=by_path)
-    assert a[0]["decision"]["micro_f_beta"] != b[0]["decision"]["micro_f_beta"]
+    assert a[0]["decision"]["objective_f"] != b[0]["decision"]["objective_f"]
 
     def view(h):
         return [(c["id"], c.get("skipped"), c.get("fit_dev_cmp"), c.get("lost_values"))
@@ -523,7 +524,7 @@ def test_screen_records_fit_dev_counts_and_rescored_keeps_raw(monkeypatch):
     def fake_score(cfg, ds, setting, rescorer, preds, split):
         recs = [{"gts": [{"box": [0, 0, 10, 10], "category_id": 1}],
                  "detections": []}]
-        return {"per_class": setting["per_class"], "micro_f_beta": 0.0,
+        return {"per_class": setting["per_class"], "objective_f": 0.0,
                 "records": recs}
     monkeypatch.setattr(rescore, "rescored_split_score", fake_score)
     cfg = SimpleNamespace(detector=SimpleNamespace(iou_threshold=0.5))
@@ -568,3 +569,36 @@ def test_lost_value_prescreen_records_tiling_used(big_root, tmp_path,  # noqa: F
     r2 = {c["id"]: c for c in _hist(tmp_path / "run")[2]["candidates"]}["r2_neg_t2"]
     assert r2["skipped"] == "lost_value_prescreen"
     assert isinstance(r2["tiling_used"], bool) and _screened(r2)
+
+
+def test_fit_dev_gap_judges_the_configured_objective():
+    """The fit_dev comparison is measured on the objective — when only a small class gets worse, macro Δ is larger."""
+    from agentic_configuration_search.eval.screen import fit_dev_gap
+
+    champ = [[[9, 0, 0], [1, 0, 0]] for _ in range(10)]
+    cand = [[[9, 0, 0], [0, 1, 1]] for _ in range(10)]
+    kw = dict(beta=1.0, n_boot=200, seed=0, alpha=0.05)
+    micro = fit_dev_gap(champ, cand, objective="micro", **kw)
+    macro = fit_dev_gap(champ, cand, objective="macro", **kw)
+    assert macro["delta"] == pytest.approx(-0.5) and micro["delta"] > macro["delta"]
+
+
+@pytest.mark.parametrize("objective", ["micro", "macro"])
+def test_loop_fit_dev_comparison_follows_the_objective(objective):
+    """Loop._fit_dev_cmp (fit_dev_cmp → fit_dev_lost, the lost-value prescreen, the
+    ledger) measures (candidate − champion) on the configured objective, and the
+    pre-holdout verdict names it."""
+    from types import SimpleNamespace
+    from agentic_configuration_search.config import config_from_dict
+    from agentic_configuration_search.loop.runner import Loop, _holdout_pick
+
+    champ = [[[9, 0, 0], [1, 0, 0]] for _ in range(10)]
+    cand = [[[9, 0, 0], [0, 1, 1]] for _ in range(10)]
+    fake = SimpleNamespace(cfg=config_from_dict({"dataset": "x", "objective": objective}),
+                           _champion={"setting": {"fit_dev_counts": champ}})
+    cmp = Loop._fit_dev_cmp(fake, {"fit_dev_counts": cand})
+    want = {"micro": -0.1, "macro": -0.5}[objective]      # micro: F 1.0 → 0.9
+    assert cmp["delta"] == pytest.approx(want) and cmp["ub"] < 0
+    row = {"id": "c", "fit_dev_objective_f": 0.5, "fit_dev_cmp": cmp}
+    assert _holdout_pick([row], 1, skip=True, objective=objective) == []
+    assert row["skipped"] == "fit_dev_lost" and f"{objective} F(β)" in row["note"]
